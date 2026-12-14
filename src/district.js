@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { random, texture, ground, cliffs } from './landscape.js'
+import { random, texture, ground } from './landscape.js'
 
 export const catalogue = {
   Furnace:['Теплоцентр','Три яруса котлов питают паром кольцевую сеть поселения.',3.9],
@@ -133,7 +133,6 @@ export function district(library,isMap,portrait) {
     }
 
     infrastructure(group)
-    group.add(cliffs())
     const cable=new T.BufferGeometry().setFromPoints(wires)
     group.add(new T.LineSegments(cable,new T.LineBasicMaterial({color:0x201e20})))
   }

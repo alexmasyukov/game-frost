@@ -101,8 +101,8 @@ function view(model) {
     target.set(0,2.4,0)
     camera.position.copy(target).add(new V(0,.785,.62).multiplyScalar(d))
   } else {
-    target.set(0,3.6,0)
-    camera.position.copy(target).add(new V(3.8,25,38).multiplyScalar(Math.max(1,1.04/aspect)))
+    target.set(0,4.5,0)
+    camera.position.copy(target).add(new V(4.4,24.5,47).multiplyScalar(Math.max(1,1.04/aspect)))
   }
   controls.update()
 }
@@ -228,7 +228,7 @@ renderer.setAnimationLoop(ms=>{
   $('#needle').style.transform='rotate('+(-controls.getAzimuthalAngle())+'rad)'
   const d=controls.getDistance()
   scene.fog.near=d-(isMap||selected?0:6)
-  scene.fog.far=d+(selected?22:isMap?92:47)
+  scene.fog.far=d+(selected?22:isMap?92:76)
   if(!selected) current.animate(time)
   if(isMap&&!selected) {
     for(const model of current.models) {
