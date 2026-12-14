@@ -4,8 +4,9 @@ import {mechanism} from './machinery.js'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
-import {$,icon,qualityMenu} from './ui.js'
-import {prepareModels,random,texture} from './landscape.js'
+import {$,icon,settingsMenu} from './ui.js'
+import {precipitation} from './weather.js'
+import {prepareModels} from './landscape.js'
 import {catalogue,district} from './district.js'
 
 const canvas=$('#world')
@@ -47,35 +48,21 @@ const presets={
   eco:     {pixelRatio:1,  size:1024,hz:10,flakes:1500}
 }
 
-const flakes=Float32Array.from({length:presets.high.flakes*3},()=>80*random()-40)
-const snowGeometry=new T.BufferGeometry()
-snowGeometry.setAttribute('position',new T.BufferAttribute(flakes,3))
-const snow=new T.Points(snowGeometry,new T.PointsMaterial({
-  size:.154,map:texture('flake'),opacity:.87,transparent:true,depthWrite:false,color:0xe6f4ff
-}))
-// The flakes share a clock. Their positions stay on the GPU.
-const snowfall={value:0}
-snow.material.onBeforeCompile=shader=>{
-  shader.uniforms.snowTime=snowfall
-  shader.vertexShader='uniform float snowTime;\n'+shader.vertexShader.replace(
-    '#include <begin_vertex>',`
-      vec3 transformed=position;
-      float seed=float(gl_VertexID)*3.;
-      float drift=.91*snowTime+.49*(cos(seed)-cos(seed+snowTime));
-      transformed.x=mod(position.x+drift+40.,80.)-40.;
-      transformed.y=mod(position.y-(1.45+.64*sin(seed))*snowTime,40.);
-    `)
-}
-scene.add(snow)
-
-let quality
+const snow=precipitation(scene,presets.high.flakes)
+let weather,quality
 let dirty=true
 let activeUntil=0
 
-qualityMenu(name=>{
+settingsMenu('#quality',name=>{
   quality=presets[name]
   renderer.setPixelRatio(Math.min(devicePixelRatio,quality.pixelRatio))
-  snowGeometry.setDrawRange(0,quality.flakes)
+  if(weather) snow.set(weather,quality.flakes)
+  dirty=true
+})
+
+settingsMenu('#snow',name=>{
+  weather=name
+  snow.set(weather,quality.flakes)
   dirty=true
 })
 
@@ -170,10 +157,6 @@ window.onhashchange=()=>mode(location.hash==='#objects')
 $('#town').onclick=()=>navigate(false)
 $('#atlas').onclick=()=>navigate(true)
 $('#reset').onclick=$('#close').onclick=()=>view()
-$('#snow').onclick=()=>{
-  dirty=true
-  $('#snow').setAttribute('aria-pressed',snow.visible=!snow.visible)
-}
 $('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
 document.onfullscreenchange=()=>$('#full').innerHTML=icon(document.fullscreenElement?'exit':'full')
 let night=false
@@ -184,7 +167,6 @@ $('#sun').onclick=()=>{
   rim.intensity=night?560:1730
   fill.intensity=(night?.21:.52)*(selected?2.5:1)
   sky.intensity=night?.5:1.04
-  sun.intensity=night?.61:2.14
   sun.color.set(night?0x749bdf:0xafd9ef)
   scene.background.set(night?0x1b2c46:0x435e75)
   scene.fog.color.set(night?0x21324a:0x4c6d85)
@@ -206,7 +188,7 @@ function step(dir) {
 $('#prev').onclick=()=>step(-1)
 $('#next').onclick=()=>step(1)
 window.onkeydown=e=>{
-  if($('#graphics').matches(':popover-open')) return
+  if($('.choices:popover-open')) return
   if(e.key==='Escape')view()
   if(selected&&e.key==='ArrowRight')step(1)
   if(selected&&e.key==='ArrowLeft')step(-1)
@@ -262,7 +244,7 @@ renderer.setAnimationLoop(ms=>{
   if(document.hidden) return
   const moving=ms<activeUntil
   const animated=!selected||!!animateInspection
-  if(!dirty&&!moving&&!animated&&!snow.visible) return
+  if(!dirty&&!moving&&!animated&&weather==='clear') return
 
   // Render at 30 Hz while watching the town, up to 60 Hz during camera motion.
   const interval=1000/(moving?60:30)
@@ -283,11 +265,15 @@ renderer.setAnimationLoop(ms=>{
   }
   $('#needle').style.transform='rotate('+(-controls.getAzimuthalAngle())+'rad)'
   const d=controls.getDistance()
-  scene.fog.near=d-(isMap||selected?0:13)
-  scene.fog.far=d+(selected?22:isMap?92:58)
-  if(!selected) current.animate(time,camera)
+  const storm=weather==='blizzard'
+  const gust=storm ? .68+.21*Math.sin(time*1.17)+.11*Math.sin(time*2.43) : 0
+  const haze=gust*(selected ? .24 : isMap ? .55 : 1)
+  sun.intensity=(night?.61:2.14)*(1-haze*.38)
+  scene.fog.near=d-(isMap||selected?0:13)-haze*15
+  scene.fog.far=d+(selected?22:isMap?92:58)*(1-haze*.46)
+  if(!selected) current.animate(time,camera,gust,dt)
   else if(animateInspection) animateInspection(time)
   updateShadows(selected?inspection:current.group,ms,quality)
-  if(snow.visible) snowfall.value+=dt
+  snow.update(dt,storm?6+gust*10:0)
   renderer.render(scene,camera)
 })

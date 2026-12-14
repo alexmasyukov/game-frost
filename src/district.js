@@ -207,7 +207,7 @@ export function district(library,isMap,portrait) {
     for(let j=0;j<46;j++){
       const position=polar(16+random()*22,j*2.4,random()*8)
       haze.push({
-        position,x:position.x,phase:j,width:14+random()*18,height:3.4+random()*5,
+        position,x:position.x,z:position.z,altitude:position.y,phase:j,width:14+random()*18,height:3.4+random()*5,
         color:mistColor,opacity:.19,angle:0
       })
     }
@@ -226,18 +226,39 @@ export function district(library,isMap,portrait) {
   const drawMist=billboards(group,[...haze,...steam],smog)
   const drawLights=billboards(group,lightSources,glow,true)
 
-  function animate(time,camera) {
+  let drift=0
+  const flow=new V()
+
+  function animate(time,camera,gust=0,dt=0) {
     for(const motion of motions) motion(time)
+    if(gust) {
+      drift+=dt*(4+gust*6)
+      camera.updateMatrixWorld()
+      flow.set(1,0,.24).transformDirection(camera.matrixWorldInverse)
+    }
     for(const mist of haze) {
-      mist.position.x=mist.x+Math.sin(mist.phase+time*.18)*4
+      if(!gust) {
+        mist.position.x=mist.x+Math.sin(mist.phase+time*.18)*4
+        mist.position.y=mist.altitude
+        mist.position.z=mist.z
+        mist.opacity=.19
+        mist.angle=0
+        continue
+      }
+      const x=T.MathUtils.euclideanModulo(mist.x+drift*(.84+.24*Math.cos(mist.phase))+40,80)-40
+      mist.position.x=x
+      mist.position.z=mist.z+x*.24
+      mist.position.y=.42+mist.altitude*.27+.33*Math.sin(time*2+mist.phase)
+      mist.opacity=(.23+.42*gust)*(1-T.MathUtils.smoothstep(Math.abs(x),28,40))
+      mist.angle=Math.atan2(flow.y,flow.x)+.07*Math.sin(mist.phase+time)
     }
     for(const p of steam) {
       const {origin,w,h,off,sway}=p
       const t=(off+time*(.45/(w+.74)))%1
       p.position.copy(origin)
-      p.position.y+=h*(t*.8+Math.sin(t*1.68)*.39)
-      p.position.x+=h*t*(t+.12)+sway*t*w*.7
-      p.position.z+=Math.cos(8*t+off*6)*w*.24*t
+      p.position.y+=h*(t*.8+Math.sin(t*1.68)*.39)*(1-.61*gust)
+      p.position.x+=h*t*(t+.12+gust*1.29)+sway*t*w*.7
+      p.position.z+=Math.cos(8*t+off*6)*w*.24*t+h*t*gust*.31
       p.opacity=(1-t)**1.4*(w>1.25?.63:.33)
       p.angle=off*21+t
       p.width=p.height=w*(.63+t*2.54)
