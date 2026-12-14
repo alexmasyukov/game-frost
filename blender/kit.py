@@ -594,12 +594,24 @@ def window_unit(x, y, z, a, width=.85, height=.87):
     piece(.14,width+.23,.095,'ice',-height/2-.035)
 
 
+def tent_deflection(wind,index,x,v):
+    # One continuous bow across the side, pinned at the end walls, ridge and hem.
+    t=abs(x)/2
+    if not .18<t<1 or abs(v)>=2.15:
+        return
+    weight=sin(pi*(t-.18)/.82)**1.6*(1-(v/2.15)**2)
+    # The flue is rigid. Blend the load out around its reinforced collar.
+    collar=min(1,max(0,(hypot(x-.99,v-1.23)-.23)/.62))
+    weight*=collar*collar*(3-2*collar)
+    sign=1 if x>0 else -1
+    wind[index]=(sign,Vector((-.41*sign,0,-.145))*weight)
+
+
 def tent_skin(sign,wind):
-    # Each bay spans two guy lines. Narrow dark seams lie on the lines of tension.
+    # Seams follow the same pressure field as the panels on either side.
     anchors=(-2.36,-1.3,0,1.3,2.36)
     columns=(0,.042,.18,.33,.5,.67,.82,.958,1)
-    # Concentrate vertices on the flexible bottom half, below the frozen ridge.
-    rows=(0,.22,.4,.54,.61,.67,.73,.8,.87,.94,1)
+    rows=(0,.18,.26,.36,.47,.58,.68,.77,.86,.94,1)
     stride=len(rows)
     for left,right in zip(anchors,anchors[1:]):
         pts=[]
@@ -609,12 +621,7 @@ def tent_skin(sign,wind):
                 slack=sin(pi*u)*sin(pi*t)
                 fold=slack*(.016*cos(13*u+3*t)-.028)
                 x=sign*(2*t+fold)
-                if .56<t<1 and 0<u<1:
-                    weight=sin(pi*(t-.56)/.44)*sin(pi*u)
-                    # Avoid tugging the cloth through the stove collar.
-                    if sign>0:
-                        weight*=min(1,max(0,(hypot(x-.99,v-1.23)-.22)*4))
-                    wind[len(vertices)+len(pts)]=(Vector((.082,0,sign*.035))*weight,2.7*v+4*t+sign*.52)
+                tent_deflection(wind,len(vertices)+len(pts),x,v)
                 pts.append((x,v,3.555-3.185*t))
 
         quads=[]
@@ -673,7 +680,11 @@ def gable(x, w, d, z, rise, mat, wind=None):
                 run = .024+t*drift*(length-.39)
                 taper = min(1,i*.62,(rows-i)*.62)
                 thickness = .171+taper*(1-t*t)**.57*(.104+.011*sin(v*2.3)+.009*cos(v*6+t*4))
-                verts.append((x+s*run*cos(a),v,z+rise-run*sin(a)+thickness/cos(a)))
+                px=x+s*run*cos(a)
+                if wind is not None:
+                    # The lower lip of the drift rides on the moving fabric.
+                    tent_deflection(wind,len(vertices)+len(verts),px,v)
+                verts.append((px,v,z+rise-run*sin(a)+thickness/cos(a)))
                 if i*j:
                     k = i*(cols+1)+j
                     face = (k-cols-2,k-cols-1,k,k-1)
@@ -976,8 +987,7 @@ def tent():
                     py=s*(2.315+.055*sin(u*pi)+.06*u*t)
                     pz=2.23-1.82*t+.085*u*t
                     weight=(t**1.5)*u
-                    wind[len(vertices)+len(pts)]=(Vector((side*.045,s*.077,.031))*weight,
-                                                  3*t+side*1.31+s)
+                    wind[len(vertices)+len(pts)]=(0,Vector((.095,s*.066,.036))*weight)
                     pts.append((px,py,pz))
                     if j*k:
                         i=j*5+k
@@ -998,18 +1008,24 @@ def tent():
     finish('Tent')
     obj=models[-1]
     obj.shape_key_add(name='Basis')
-    # Blend two quarter-cycle offsets to send a wave down the fabric.
+    # A gust presses the windward side inward and carries the far side with it.
     scene.frame_end=192
-    for name,wave,driver in [('WindSin',sin,cos),('WindCos',cos,lambda t:-sin(t))]:
+    for direction,name in [(-1,'PressLeft'),(1,'PressRight')]:
         key=obj.shape_key_add(name=name,from_mix=False)
-        key.slider_min=-1
-        for index,(amplitude,phase) in wind.items():
-            key.data[index].co+=amplitude*wave(phase)
-        # Eight-second loop for Blender playback. Three.js sets its own weather weights.
-        for frame in range(1,194,4):
-            t=tau*(frame-1)/scene.frame_end
-            key.value=(.35+.09*sin(2*t))*driver(4*t+.35*sin(3*t))
-            key.keyframe_insert(data_path='value',frame=frame)
+        for index,(side,offset) in wind.items():
+            if side==0:
+                offset=Vector((-direction*offset.x,offset.y,offset.z))
+            elif side!=direction:
+                offset=offset*-.54
+            key.data[index].co+=offset
+        key.value=0
+        if direction==1:
+            # Fast load, short hold, slower release. Preview three gusts in eight seconds.
+            for frame,value in [(1,0),(20,.68),(27,.68),(58,0),(67,0),
+                                (84,.87),(90,.87),(120,0),(129,0),
+                                (149,.61),(156,.61),(187,0),(193,0)]:
+                key.value=value
+                key.keyframe_insert(data_path='value',frame=frame)
     scene.frame_set(1)
 
 

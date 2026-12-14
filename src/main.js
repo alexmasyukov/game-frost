@@ -74,7 +74,7 @@ controls.addEventListener('change',()=>{
 
 let current, atlas, selected, inspection, animateInspection
 const loader=new GLTFLoader()
-const library=await loader.loadAsync(import.meta.env.BASE_URL+'district.glb?v=3').then(prepareModels).catch(error=>{
+const library=await loader.loadAsync(import.meta.env.BASE_URL+'district.glb?v=4').then(prepareModels).catch(error=>{
   $('#wait').textContent='Не удалось загрузить модели. Обновите страницу.'
   throw error
 })
@@ -92,6 +92,8 @@ let isMap=false
 function view(model) {
   dirty=true
   selected=model
+  const tent=model?.name==='Tent'
+  fill.position.set(tent?-20:10,tent?14:7,tent?16:24)
   animateInspection=null
   fill.intensity=(night?.21:.52)*(selected?2.5:1)
   current.group.visible=!selected
@@ -120,7 +122,8 @@ function view(model) {
     const d=Math.max(height*2.18,radius*4.5,7)*Math.max(1,.79/aspect)
     box.getCenter(target)
     target.y-=portrait()?height*.28:0
-    camera.position.copy(target).add(new V(.48,.4,.88).normalize().multiplyScalar(d))
+    const angle=tent?new V(-.48,.32,.88):new V(.48,.4,.88)
+    camera.position.copy(target).add(angle.normalize().multiplyScalar(d))
     $('aside small').textContent='Архив поселения'
     $('h1').textContent=name
     $('aside p').textContent=description

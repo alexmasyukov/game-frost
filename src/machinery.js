@@ -1,3 +1,4 @@
+import {MathUtils} from 'three'
 import {rig} from './walkers.js'
 
 export function mechanism(model,phase=0) {
@@ -9,16 +10,23 @@ export function mechanism(model,phase=0) {
 
   switch(model.name){
     case 'Tent': {
-      const {WindSin,WindCos}=model.morphTargetDictionary
-      const weights=model.morphTargetInfluences
-      // Delay the wave across the camp in the same direction as the snow.
-      const delay=.46*model.position.x+.11*model.position.z
+      const {PressLeft,PressRight}=model.morphTargetDictionary
+      const {x,z}=model.position
+      const yaw=model.rotation.y
+      // Project the prevailing wind onto the tent's local cross-section.
+      const across=Math.cos(yaw)-.24*Math.sin(yaw)
+      const side=across>0?PressLeft:PressRight
+      model.morphTargetInfluences.fill(0)
+      const exposure=.74+.26*Math.min(1,Math.abs(across))
+      const delay=.12*x+.03*z
 
       return (time,gust=0)=>{
-        const wave=3.4*time-delay+.35*Math.sin(1.7*time+delay)
-        const strength=.35+.09*Math.sin(1.16*time-delay)+.55*gust
-        weights[WindSin]=strength*Math.cos(wave)
-        weights[WindCos]=-strength*Math.sin(wave)
+        const t=time-delay
+        const cycle=MathUtils.euclideanModulo(t/2.65+.046*Math.sin(t*1.27),1)
+        const press=MathUtils.smoothstep(cycle,0,.29)
+        const release=1-MathUtils.smoothstep(cycle,.39,.91)
+        const load=.58+.06*Math.sin(t*.92)+.36*gust
+        model.morphTargetInfluences[side]=exposure*load*press*release
       }
     }
     case 'Walker': {
