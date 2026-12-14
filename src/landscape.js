@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { furnaceMaterial } from './furnace.js'
 
 let seed = 7381
 export const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296)
@@ -294,7 +295,7 @@ export function prepareModels(gltf) {
       const {position,normal}=mesh.geometry.attributes
       const {color,metalness,name}=mesh.material
       const offset=positions.length/3
-      const intensity=({fire:1.13,heat:2.57,lamp:.68})[name] || 0
+      const intensity=({fire:1.13,heat:2.57,lamp:.68,boiler:1.13,core:2.57,kiln:1})[name] || 0
       for(let i=0;i<position.count;i++){
         positions.push(position.getX(i),position.getY(i),position.getZ(i))
         normals.push(normal.getX(i),normal.getY(i),normal.getZ(i))
@@ -327,7 +328,7 @@ export function prepareModels(gltf) {
         return attr
       })
     }
-    const model=new T.Mesh(geometry,material)
+    const model=new T.Mesh(geometry,group.name==='Furnace'?furnaceMaterial(material):material)
     model.castShadow=model.receiveShadow=true
     model.name=group.name
     return model

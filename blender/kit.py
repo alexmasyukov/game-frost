@@ -21,7 +21,7 @@ palette = {
     "brass": "876c54", "copper": "774a38", "rust": "553731", "oxblood": "782d21",
     "wood": "49382d", "pine": "795d44", "oak": "302724", "cloth": "938372", "canvas":"675e55", "seam":"453d36",
     "hemp": "856547", "ice": "7392a9", "snow": "a6becb", "white": "bab6a5",
-    "glass": "324040", "fire": "df481c", "lamp": "d66b42", "heat": "f4390e",
+    "glass": "324040", "fire": "df481c", "lamp": "d66b42", "heat": "f4390e", "kiln": "c43210",
 }
 
 materials = {}
@@ -36,7 +36,7 @@ for key, hex_color in palette.items():
     node.inputs['Metallic'].default_value = .56 if metal else .02
     node.inputs['Roughness'].default_value = .42 if metal else .83
 
-    if key in ('lamp', 'fire', 'heat'):
+    if key in ('lamp', 'fire', 'heat', 'kiln'):
         node.inputs['Emission Color'].default_value = rgb
         node.inputs['Emission Strength'].default_value = 1.1
 
@@ -477,19 +477,57 @@ def mechanism(name,components):
     models.append(parent)
 
 
+def furnace_light():
+    # Isolate the generator from the lamps and stoves sharing the base palette.
+    for name,base,level in [('boiler','fire',1.3),('core','heat',2.7),('kiln','kiln',2.1)]:
+        if name!=base:
+            materials[name]=materials[base].copy()
+            materials[name].name=name
+        node=materials[name].node_tree.nodes.get('Principled BSDF')
+        emission=node.inputs['Emission Strength']
+        for frame in range(1,194,3):
+            t=tau*(frame-1)/192
+            emission.default_value=level*(1+.29*sin(3*t)+.18*sin(7*t)+.12*sin(15*t)+.08*sin(26*t))
+            emission.keyframe_insert(data_path='default_value',frame=frame)
+
+
+def furnace_flue():
+    # Hollow shell, rolled rim and sooty bevel. Keep a clear bore through every band.
+    lathe(0,0,0,[(.84,9.31),(1.1,9.31),(.94,11.87),(.84,11.87)],'iron',32)
+    lathe(0,0,0,[(.85,11.82),(1,11.82),(1.33,12.5),(.96,12.5)],'copper',32)
+    lathe(0,0,0,[(.96,12.48),(1.37,12.48),(1.37,12.73),(.99,12.73)],'iron',32)
+    lathe(0,0,0,[(1.09,12.72),(1.34,12.72),(1.34,12.81),(1.09,12.81)],'brass',32)
+    lathe(0,0,0,[(.95,12.64),(1.14,12.76),(1.14,12.828),(1,12.828),(.93,12.76)],'soot',32)
+    for z in (9.42,10.92,11.68):
+        r=1.15-(z-9)*.06
+        lathe(0,0,z,[(r-.09,0),(r,0),(r,.1),(r-.09,.1)],'brass',32)
+
+    # Refractory liner tapers into the furnace. The grate sits deep below the lip.
+    lathe(0,0,0,[(.68,9.32),(.87,9.32),(.87,11.8),(1,12.7),(.93,12.7),(.76,11.83)],'kiln',32)
+    for z,r in [(10.38,.69),(11.53,.73),(12.36,.84)]:
+        ring(z,r,.035,'coal')
+    for a in angles(16):
+        pipe(radial(a,.74,11.81),radial(a,.92,12.73),.042,'soot',5)
+    for i in range(-3,4):
+        half=(.69**2-(i*.18)**2)**.5
+        pipe((i*.18,-half,9.51),(i*.18,half,9.51),.048,'iron',5)
+    lathe(0,0,9.34,[(.16,0),(.69,0),(.69,.1),(.51,.065)],'core',24)
+
+
 def furnace():
+    furnace_light()
     # Foundation, firebox, pressure vessel and chimney throat.
     for row in [
         (-.2,.5,3.75,'steel',3.6), (.3,.15,3.63,'snow'), (.44,.4,3.4,'iron',3.1),
-        (.8,1.8,2.7,'rust',2.4), (.94,1.17,2.73,'fire',2.53), (2.07,.45,2.58,'iron'),
+        (.8,1.8,2.7,'rust',2.4), (.94,1.17,2.73,'boiler',2.53), (2.07,.45,2.58,'iron'),
         (2.42,.18,2.83,'brass'), (2.6,.3,2.85,'steel',2.14), (2.9,1.35,2.1,'iron',1.63),
-        (4.24,.2,2.02,'brass'), (4.42,3.42,1.59,'heat'), (4.62,2.97,1.61,'fire'),
+        (4.24,.2,2.02,'brass'), (4.42,3.42,1.59,'core'), (4.62,2.97,1.61,'boiler'),
         (7.68,.35,1.78,'brass',2.1), (8,.37,2.15,'iron'), (8.36,.1,2.13,'ice'),
-        (8.42,.9,1.68,'rust',1.12), (9.31,2.56,1.1,'iron',.94),
-        (11.82,.68,1,'copper',1.33), (12.48,.25,1.37,'iron'), (12.72,.09,1.34,'brass'),
-        (12.81,.018,1.14,'coal'), (12.83,.025,.94,'heat')
+        (8.42,.9,1.68,'rust',1.12)
     ]:
         drum(*row)
+
+    furnace_flue()
 
     for a in angles(24):
         box(radial(a,1.62,6.09),(.19,.13,3.39),'iron',a)
@@ -498,9 +536,9 @@ def furnace():
         pipe(radial(a,1.1,9.35),radial(a,.99,11.86),.055,'steel',6)
         box(radial(a,2.64,2.27),(.13,.14,.14),'brass',a)
 
-    for z in (1.21,1.48,1.75,4.68,5.9,6.18,7.42,9.42,10.92,11.68):
-        r = 2.89-z*.165 if z<2 else 1.73 if z<8 else 1.15-(z-9)*.06
-        drum(z,.1,r,'iron' if z<8 else 'brass')
+    for z in (1.21,1.48,1.75,4.68,5.9,6.18,7.42):
+        r = 2.89-z*.165 if z<2 else 1.73
+        drum(z,.1,r,'iron')
 
     for a in angles(8):
         box(radial(a,2.93,1.14),(.63,.59,1.63),'iron',a,.25)

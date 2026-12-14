@@ -7,7 +7,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {$,icon,settingsMenu} from './ui.js'
 import {precipitation} from './weather.js'
 import {prepareModels} from './landscape.js'
-import {catalogue,district} from './district.js'
+import {catalogue,district,furnacePreview} from './district.js'
 
 const canvas=$('#world')
 const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
@@ -74,7 +74,7 @@ controls.addEventListener('change',()=>{
 
 let current, atlas, selected, inspection, animateInspection
 const loader=new GLTFLoader()
-const library=await loader.loadAsync(import.meta.env.BASE_URL+'district.glb?v=6').then(prepareModels).catch(error=>{
+const library=await loader.loadAsync(import.meta.env.BASE_URL+'district.glb?v=7').then(prepareModels).catch(error=>{
   $('#wait').textContent='Не удалось загрузить модели. Обновите страницу.'
   throw error
 })
@@ -84,7 +84,9 @@ floor.rotation.x=-Math.PI/2
 floor.position.y=-.015
 floor.receiveShadow=true
 const studio=new T.Group()
-studio.add(floor)
+const exhaust=new T.Group()
+const animateFurnace=furnacePreview(exhaust,library.Furnace)
+studio.add(floor,exhaust)
 const town=district(library,false)
 const portrait=()=>innerWidth<innerHeight*.88
 let isMap=false
@@ -93,6 +95,7 @@ function view(model) {
   dirty=true
   selected=model
   const tent=model?.name==='Tent'
+  exhaust.visible=model?.name==='Furnace'
   fill.position.set(tent?-20:10,tent?14:7,tent?16:24)
   animateInspection=null
   fill.intensity=(night?.21:.52)*(selected?2.5:1)
@@ -114,7 +117,7 @@ function view(model) {
   if(model) {
     const [name,description,radius]=catalogue[model.name]
     inspection=library[model.name].clone()
-    animateInspection=mechanism(inspection)
+    animateInspection=exhaust.visible?animateFurnace:mechanism(inspection)
     studio.add(inspection)
     scene.add(studio)
     const box=new T.Box3().setFromObject(inspection)
@@ -275,7 +278,8 @@ renderer.setAnimationLoop(ms=>{
   scene.fog.near=d-(isMap||selected?0:13)-haze*15
   scene.fog.far=d+(selected?22:isMap?92:58)*(1-haze*.46)
   if(!selected) current.animate(time,camera,gust,dt)
-  else if(animateInspection) animateInspection(time,gust)
+  else if(animateInspection) animateInspection(time,gust,camera)
+  if(fire.visible&&selected?.name!=='Mine') fire.intensity=32*library.Furnace.material.userData.burn.value.y
   updateShadows(selected?inspection:current.group,ms,quality)
   snow.update(dt,storm?6+gust*10:0)
   renderer.render(scene,camera)

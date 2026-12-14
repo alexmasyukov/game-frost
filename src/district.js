@@ -1,6 +1,7 @@
 import { billboards } from './billboards.js'
 import { patrol, batchLimbs } from './walkers.js'
 import { mechanism } from './machinery.js'
+import { furnaceEffects } from './furnace.js'
 import * as T from 'three'
 import { random, texture, ground, forest, basin, mineSite } from './landscape.js'
 
@@ -32,11 +33,25 @@ const glow=texture('glow'),smog=texture('smoke')
 const V=T.Vector3
 const polar=(r,a,y)=>new V(Math.sin(a)*r,y,Math.cos(a)*r)
 
+export function furnacePreview(group,model) {
+  const smoke=[],lights=[]
+  const animate=furnaceEffects(model,smoke,lights)
+  const drawMist=billboards(group,smoke,smog)
+  const drawLights=billboards(group,lights,glow,true)
+
+  return (time,gust,camera)=>{
+    animate(time,gust)
+    drawMist(camera)
+    drawLights(camera)
+  }
+}
+
 export function district(library,isMap,portrait) {
   const group=new T.Group()
   const motions=[]
   let walkerCount=0
   const models=[],footprints=[],plumes=[],lightSources=[],wires=[]
+  const exhaust=[],firelight=[]
   const point=(model,x,y,z)=>model.localToWorld(new V(x,y,z))
   const wire=(a,b)=>wires.push(a,b)
 
@@ -77,16 +92,10 @@ export function district(library,isMap,portrait) {
       emit(0,5.16,-1.68,.76,1.74)
       lamp(point(model,0,3.31,3.93),3.34,.43)
     } else if(key==='Furnace') {
-      emit(0,12.85,0,4.12,12)
+      motions.push(furnaceEffects(model,exhaust,firelight))
       for(const s of [-1,1]) emit(s*1.11,11.99,1.11,.66,2.64)
       emit(1.66,10.87,0,1,3)
       emit(-1.66,10.87,0,1,3)
-      for(let j=0;j<8;j++){
-        const a=j*tau/8
-        lamp(point(model,2*Math.sin(a),6,2*Math.cos(a)),6,.42)
-        lamp(point(model,3*Math.sin(a),1.42,3*Math.cos(a)),5,.62)
-      }
-      lamp(point(model,0,13,0),7,1.56)
     } else if(key==='Lamp') {
       for(const s of [-1,1])lamp(point(model,s*.77,3.6,0),3.86,.83)
       lamp(point(model,0,.13,0),4,.33)
@@ -225,8 +234,8 @@ export function district(library,isMap,portrait) {
     }
   }
 
-  const drawMist=billboards(group,[...haze,...steam],smog)
-  const drawLights=billboards(group,lightSources,glow,true)
+  const drawMist=billboards(group,[...haze,...steam,...exhaust],smog)
+  const drawLights=billboards(group,[...lightSources,...firelight],glow,true)
 
   let drift=0
   const flow=new V()
