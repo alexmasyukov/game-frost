@@ -1,0 +1,217 @@
+import * as T from 'three'
+import { random, texture, ground, cliffs } from './landscape.js'
+
+export const catalogue = {
+  Furnace:['Теплоцентр','Три яруса котлов питают паром кольцевую сеть поселения.',3.9],
+  Lodge:['Жилой барак','Общий дом на каменном цоколе с наружным контуром обогрева.',3.5],
+  Hospital:['Лазарет','Двухэтажный госпиталь с отдельным резервуаром горячей воды.',3.7],
+  Foundry:['Литейный цех','Под зубчатой крышей отливают детали для котлов и лебёдок.',4.2],
+  Tent:['Палатка','Брезентовое укрытие с чугунной печью для первой зимовки.',2.61],
+  Garden:['Оранжерея','Пар из городской сети согревает грядки под стеклянным куполом.',3.44],
+  Aerostat:['Аэростат','С привязного аэростата разведчики ищут проходы в ледяных скалах.',2.69],
+  Cistern:['Водонапорная башня','Талая вода поступает в бак на фермах и самотёком идёт к котлам.',2.53],
+  Derrick:['Паровой кран','Тросовая лебёдка поднимает уголь и ящики с припасами.',2.6],
+  Freight:['Припасы','Ящики на стальных уголках и бочки в железных обручах.',1.74],
+  Lamp:['Газовый фонарь','Два рожка освещают дорогу вдоль паровой магистрали.',.63],
+  Heater:['Обогреватель','Промежуточный узел отопления с ручным вентилем подачи пара.',1.09]
+}
+
+const tau=Math.PI*2
+const glow=texture('glow'),smog=texture('smoke')
+const V=T.Vector3
+const polar=(r,a,y)=>new V(Math.sin(a)*r,y,Math.cos(a)*r)
+
+export function district(library,isMap,portrait) {
+  const group=new T.Group()
+  const models=[],footprints=[],plumes=[],lightSources=[],wires=[]
+  const point=(model,x,y,z)=>model.localToWorld(new V(x,y,z))
+  const wire=(a,b)=>wires.push(a,b)
+
+  function lamp(position,size,strength) {
+    const sprite=new T.Sprite(new T.SpriteMaterial({
+      map:glow,color:0xff8424,opacity:strength,transparent:true,depthWrite:false,
+      blending:T.AdditiveBlending,fog:false
+    }))
+    sprite.scale.setScalar(size)
+    sprite.position.copy(position)
+    group.add(sprite)
+    lightSources.push([sprite,strength])
+  }
+
+  function add(key,x,z,yaw=0,scale=1) {
+    const model=library[key].clone()
+    model.position.set(x,0,z)
+    model.rotation.y=yaw
+    model.scale.setScalar(scale)
+    group.add(model)
+    models.push(model)
+    footprints.push([x,z,catalogue[key][2]*scale])
+
+    function emit(u,h,v,width,drift) {
+      plumes.push([point(model,u,h,v),width,drift])
+    }
+
+    if(key==='Furnace') {
+      emit(0,12.85,0,3.65,9)
+      emit(1.66,10.87,0,1,3)
+      for(let j=0;j<8;j++){
+        const a=j*tau/8
+        lamp(point(model,2*Math.sin(a),6,2*Math.cos(a)),6,.42)
+        lamp(point(model,3*Math.sin(a),1.42,3*Math.cos(a)),5,.62)
+      }
+      lamp(point(model,0,13,0),4,.65)
+    } else if(key==='Lamp') {
+      for(const s of [-1,1])lamp(point(model,s*.77,3.6,0),3.86,.83)
+      lamp(point(model,0,.13,0),4,.33)
+    } else if(key==='Heater') {
+      lamp(point(model,0,1.65,.7),3.52,.69)
+      emit(0,4,0,.82,2)
+    } else if(key==='Garden') {
+      lamp(point(model,0,2,2.93),6,.39)
+    } else if(key==='Aerostat') {
+      lamp(point(model,0,5.72,0),3,.65)
+    } else if(key==='Foundry') {
+      emit(1.23,10.69,-2.2,2.11,6)
+      emit(-1.23,8.94,-2.2,1.46,5)
+      lamp(point(model,0,1.63,3.99),5,.51)
+    } else if(key==='Tent') {
+      emit(.99,3.84,-1.23,.74,2.35)
+      lamp(point(model,0,1.26,2.42),3.73,.67)
+    } else if(key==='Lodge'||key==='Hospital') {
+      const h=key==='Lodge'?5.32:6.97
+      emit(1.2,h,-1.32,.98,3.16)
+      lamp(point(model,0,1.84,3.61),4.69,.68)
+      for(const s of [-1,1]) lamp(point(model,s*(key==='Lodge'?2.64:2.95),1.7,.69),3.97,.32)
+    }
+
+    return model
+  }
+
+  if(isMap) {
+    const keys=Object.keys(catalogue)
+    const order=portrait?[0,6,3,7,2,8,1,5,4,9,10,11]:[0,6,3,7,2,1,5,8,4,9,10,11]
+    const cols=portrait?2:4
+    order.forEach((idx,i)=>{
+      const scale=[.79,1,1,.87,1,1,.76,1,.9,1.38,1.3,1.42][idx]
+      add(keys[idx],(i%cols-(cols-1)/2)*12,(Math.floor(i/cols)-(12/cols-1)/2)*13,-.42,scale)
+    })
+  } else {
+    add('Furnace',0,0,-.23)
+    const ring=(keys,r,offset,scale)=>{
+      keys.forEach((key,i)=>{
+        const a=(i+offset)*tau/keys.length
+        const p=polar(r,a,0)
+        if(key) add(key,p.x,p.z,a+Math.PI+(random()-.5)*.16,scale)
+      })
+    }
+    ring(['Tent','Lodge','Garden','Hospital','Lodge','Heater','Lodge','Tent'],10.55,.5,.89)
+    ring(['Tent','Lodge','Lodge','Cistern','Lodge','Foundry','Freight','Derrick',
+          'Foundry','Lodge','Aerostat','Lodge','Hospital','Tent','Lodge','Tent'],19.72,.5,.91)
+    ring(['Freight','Tent','Tent','Heater','Freight','Tent','Tent','Freight',
+          'Tent','Tent','Freight','Heater','Tent','Freight','Tent','Tent'],26,.54,.73)
+
+    for(let j=0;j<8;j++) {
+      const a=j*tau/8
+      const p=polar(6.42,a+.155,0)
+      const q=polar(15.39,a+.078,0)
+      add('Lamp',p.x,p.z,a,.86)
+      add('Lamp',q.x,q.z,a)
+      const f=polar(15.08,a-.153,0)
+      add(j%3===1?'Heater':'Freight',f.x,f.z,a+.16,.74)
+
+      for(const [r1,h1,r2,h2,bend] of [[2,8.52,6.42,3.6,.61],[6.42,3.6,15.39,4.1,1.46]]) {
+        const start=polar(r1,a+.155,h1), end=polar(r2,a+(r2>10?.078:.155),h2)
+        let prev=start
+        for(let k=1;k<=20;k++) {
+          const t=k/20
+          const next=start.clone().lerp(end,t)
+          next.y-=4*bend*t*(1-t)
+          wire(prev,next)
+          prev=next
+        }
+      }
+    }
+
+    infrastructure(group)
+    group.add(cliffs())
+    const cable=new T.BufferGeometry().setFromPoints(wires)
+    group.add(new T.LineSegments(cable,new T.LineBasicMaterial({color:0x201e20})))
+  }
+
+  group.add(ground(isMap,footprints))
+
+  const steam=[]
+  for(const [origin,width,drift] of plumes) {
+    const count=width>2?22:9
+    for(let j=0;j<count;j++) {
+      const puff=new T.Sprite(new T.SpriteMaterial({
+        map:smog,transparent:true,depthWrite:false,rotation:random()*tau,
+        color:width>1.25?0x424754:0xc7d4d9
+      }))
+      group.add(puff)
+      steam.push([puff,origin,width,drift,(j+random())/count,random()-.5])
+    }
+  }
+
+  function animate(time) {
+    for(const [p,origin,w,h,off,sway] of steam) {
+      const t=(off+time*(.45/(w+.74)))%1
+      p.position.copy(origin)
+      p.position.y+=h*(t*.8+Math.sin(t*1.68)*.39)
+      p.position.x+=h*t*(t+.12)+sway*t*w*.7
+      p.position.z+=Math.cos(8*t+off*6)*w*.24*t
+      p.material.opacity=(1-t)**1.4*(w>1.25?.49:.27)
+      p.material.rotation=off*21+t
+      p.scale.setScalar(w*(.63+t*2.54))
+    }
+
+    for(const [sprite,strength] of lightSources) {
+      sprite.material.opacity=strength*(1+.045*Math.sin(time*4+sprite.id))
+    }
+  }
+
+  return {group,models,animate}
+}
+
+function infrastructure(group) {
+  const placed=[]
+  const item=new T.Object3D()
+  const put=(p,yaw,x,y,z,col)=>{
+    item.position.copy(p)
+    item.rotation.y=yaw
+    item.scale.set(x,y,z)
+    item.updateMatrix()
+    placed.push([item.matrix.clone(),new T.Color(col)])
+  }
+
+  for(const r of [5.24,14.27,23.73]) {
+    const n=Math.floor(tau*r/.46)
+    for(let i=0;i<n;i++) {
+      const a=i*tau/n
+      put(polar(r+.62,a,.01+random()*.054),a,.27,.09,1.48,random()<.62?0x615549:0x83776d)
+      for(const dr of [0,1.23]) put(polar(r+dr,a,.11),a,.54,.092,.071,0x433d36)
+    }
+  }
+
+  for(let j=0;j<8;j++) {
+    const a=j*tau/8
+    for(let i=0;i<90;i++) {
+      const r=3.23+i*.27
+      const p=polar(r,a,.19)
+      p.x-=1.23*Math.cos(a)
+      p.z+=1.23*Math.sin(a)
+      const d=i%5===0?.33:.232
+      put(p,a,d,d,.273,i%5===0?0x453f3c:0x804632)
+      const track=polar(r,a,.018)
+      put(track,a,1.33,.06,.18,0x766350)
+    }
+  }
+
+  const mesh=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial(),placed.length)
+  placed.forEach(([matrix,color],i)=>{
+    mesh.setMatrixAt(i,matrix)
+    mesh.setColorAt(i,color)
+  })
+  mesh.receiveShadow=true
+  group.add(mesh)
+}

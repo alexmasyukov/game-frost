@@ -1,0 +1,72 @@
+@import '@fontsource-variable/manrope';
+
+:root { color-scheme: dark; --gold:#ecc58a; --edge:#e9d2aa61; --pad:clamp(20px,3vw,58px) }
+* { box-sizing:border-box }
+body { margin:0; color:#f5eee0; background:#122030; font:14px 'Manrope Variable',sans-serif; overflow:hidden; user-select:none }
+canvas,.shade,#labels { position:fixed; inset:0; width:100%; height:100% }
+canvas { cursor:grab; touch-action:none }
+canvas:active { cursor:grabbing }
+.shade,#labels,header,footer { pointer-events:none }
+.shade { background:linear-gradient(#080f19df,transparent 18%,transparent 79%,#060e18db),radial-gradient(ellipse at center,transparent 48%,#020a1466 100%) }
+header,footer { position:fixed; display:flex; align-items:center; justify-content:space-between; left:var(--pad); right:var(--pad) }
+header { top:23px }
+footer { bottom:26px }
+button { pointer-events:auto; font:inherit; color:inherit; cursor:pointer; padding:0; display:flex; align-items:center; justify-content:center; border:0; background:none }
+button:hover,button[aria-pressed=true] { color:var(--gold) }
+button:focus-visible { outline:1px solid var(--gold) }
+svg { stroke:currentColor; fill:none; stroke-linejoin:round; stroke-linecap:round; stroke-width:1.5; width:20px; height:20px }
+.brand,.weather,.settings,nav,.help,.zoom,.steps,.help span { display:flex; align-items:center }
+.brand { gap:14px; font:normal 21px Georgia,serif; text-transform:uppercase; letter-spacing:.1em; text-shadow:0 2px 8px #000 }
+#crest,#compass { width:51px; height:51px; color:var(--gold); stroke-width:1.3 }
+nav,.help { position:absolute; left:50%; transform:translateX(-50%); white-space:nowrap }
+nav { gap:8px; border-bottom:1px solid var(--edge) }
+nav button { gap:10px; padding:13px 19px 17px; position:relative; font-weight:650; letter-spacing:.025em }
+nav [aria-pressed=true]::before { content:''; position:absolute; bottom:-1px; width:100%; height:2px; background:linear-gradient(90deg,transparent,var(--gold) 23% 77%,transparent) }
+nav [aria-pressed=true]::after { content:''; position:absolute; width:7px; height:7px; transform:rotate(45deg); background:var(--gold); bottom:-3.5px }
+.settings,.zoom,.steps { gap:9px }
+.settings button,.zoom button,.steps button,#close { border:1px solid var(--edge); background:#0c151ede; border-radius:50%; width:41px; height:41px }
+.settings button:hover,.zoom button:hover,.steps button:hover,#close:hover { border-color:var(--gold); background:#28333b }
+#reset,#full { margin-left:7px }
+.weather { gap:12px; font:28px Georgia,serif }
+.weather i { font:18px Georgia,serif }
+#compass { width:65px; height:65px; stroke-width:1 }
+#needle { transform-origin:center }
+.help { gap:28px; color:#e1e7e9; text-shadow:0 1px 5px #000; font-size:12px; letter-spacing:.03em }
+.help span { gap:7px }
+.help svg { color:var(--gold); width:18px }
+aside,#hover,#labels button,#wait { position:fixed; background:#0c161eee; border:1px solid var(--edge); box-shadow:0 6px 24px #02081042 }
+#wait { top:50%; left:50%; transform:translate(-50%,-50%); padding:20px }
+aside { bottom:105px; left:var(--pad); width:300px; padding:24px; border-top:2px solid var(--gold) }
+small,.steps { color:var(--gold); text-transform:uppercase; font-size:10px; letter-spacing:.15em; font-weight:bold }
+h1 { margin:12px 0; font:26px Georgia,serif }
+p { color:#ccd4d8; line-height:1.6; font-size:13px }
+.steps { gap:16px }
+.steps button,#close { width:32px; height:32px }
+#close { position:absolute; right:14px; top:14px }
+#hover,#labels button { padding:6px 11px; font-size:12px; white-space:nowrap; transform:translate(-50%,-100%) }
+#hover { pointer-events:none }
+#labels button { font-weight:650; transform:translate(-50%,0); border-color:#d1b89172 }
+#labels button:hover { border-color:var(--gold) }
+@media(max-width:1050px){
+  .brand { font-size:15px; gap:7px }
+  #crest { width:38px }
+  nav button { padding-inline:9px; font-size:13px }
+  .help { gap:10px }
+}
+@media(max-width:850px){
+  header { top:10px }
+  nav { top:50px; font-size:12px }
+  footer { bottom:14px }
+  .help { display:none }
+  .shade { background:linear-gradient(#070f19ef,transparent 28%,transparent 80%,#08101bcc) }
+  .brand { max-width:150px; font-size:14px }
+  #crest { flex-shrink:0 }
+  .settings,.zoom { gap:6px }
+  .settings button,.zoom button { height:35px; width:35px }
+  #reset,#full { margin-left:0 }
+  aside { bottom:80px; width:min(300px,90vw); padding:16px }
+  aside p { margin:6px 0 }
+  #compass { width:50px }
+  .weather { font-size:24px; gap:4px }
+  #labels button { font-size:10px; padding:4px 6px }
+}

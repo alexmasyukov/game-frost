@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#101a22">
+  <title>Северный рубеж — поселение и карта объектов</title>
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <canvas id="world" aria-label="Трёхмерная сцена"></canvas>
+  <div id="labels"></div>
+  <div class="shade"></div>
+  <header>
+    <div class="brand">
+      <svg id="crest" viewBox="-32 -32 64 64" aria-hidden="true"></svg>
+      <div>Северный рубеж</div>
+    </div>
+    <nav>
+      <button id="town" data-icon="town">Поселение</button>
+      <button id="atlas" data-icon="atlas">Карта объектов</button>
+    </nav>
+    <div class="settings">
+      <button id="sun" data-icon="sun" title="Сменить освещение"></button>
+      <button id="snow" data-icon="snow" title="Снегопад" aria-pressed="true"></button>
+      <button id="full" data-icon="full" title="Полный экран"></button>
+    </div>
+  </header>
+  <div id="wait">Загрузка поселения…</div>
+  <div id="hover" hidden></div>
+  <aside hidden>
+    <button id="close" data-icon="close" title="Вернуться к обзору"></button>
+    <small></small><h1></h1><p></p>
+    <div class="steps">
+      <button id="prev" data-icon="prev" title="Предыдущий объект"></button>
+      <span></span>
+      <button id="next" data-icon="next" title="Следующий объект"></button>
+    </div>
+  </aside>
+  <footer>
+    <div class="weather">
+      <svg viewBox="-32 -32 64 64" id="compass"></svg>
+      <span>−42°<i>C</i></span>
+    </div>
+    <div class="help">
+      <span data-icon="drag">Вращение</span>
+      <span data-icon="pan">Перемещение</span>
+      <span data-icon="wheel">Масштаб</span>
+    </div>
+    <div class="zoom">
+      <button id="minus" data-icon="minus" title="Отдалить"></button>
+      <button id="plus" data-icon="plus" title="Приблизить"></button>
+      <button id="reset" data-icon="reset" title="Исходный ракурс"></button>
+    </div>
+  </footer>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
