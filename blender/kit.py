@@ -18,7 +18,7 @@ palette = {
     "brass": "a97c49", "copper": "81482b", "rust": "50332a", "oxblood": "782d21",
     "wood": "49382d", "pine": "795d44", "oak": "302724", "cloth": "938372",
     "hemp": "856547", "ice": "a3bfd1", "snow": "bcced9", "white": "bab6a5",
-    "glass": "324040", "fire": "ef691a", "lamp": "ffc16e", "heat": "f4390e",
+    "glass": "324040", "fire": "ff5809", "lamp": "ff922a", "heat": "f4390e",
 }
 
 materials = {}
@@ -27,7 +27,6 @@ for key, hex_color in palette.items():
     mat = bpy.data.materials.new(key)
     rgb = tuple((int(hex_color[i:i+2], 16) / 255)**2.2 for i in (0, 2, 4)) + (1,)
     mat.diffuse_color = rgb
-    mat.use_nodes = True
     node = mat.node_tree.nodes.get("Principled BSDF")
     node.inputs['Base Color'].default_value = rgb
     metal = key in ('iron', 'steel', 'brass', 'rim', 'copper', 'rust')
@@ -37,6 +36,23 @@ for key, hex_color in palette.items():
     if key in ('lamp', 'fire', 'heat'):
         node.inputs['Emission Color'].default_value = rgb
         node.inputs['Emission Strength'].default_value = 1.9
+
+    # Procedural pitting stays editable in Blender. The GLB viewer shades it in world units.
+    if key not in ('lamp','fire','heat'):
+        tree = mat.node_tree
+        coords = tree.nodes.new('ShaderNodeTexCoord')
+        noise = tree.nodes.new('ShaderNodeTexNoise')
+        bump = tree.nodes.new('ShaderNodeBump')
+        coords.location = (-900,-200)
+        noise.location = (-670,-200)
+        bump.location = (-370,-240)
+        noise.inputs['Scale'].default_value = 16 if metal else 9
+        noise.inputs['Detail'].default_value = 5
+        bump.inputs['Strength'].default_value = .37
+        bump.inputs['Distance'].default_value = .025
+        tree.links.new(coords.outputs['Object'], noise.inputs['Vector'])
+        tree.links.new(noise.outputs['Fac'], bump.inputs['Height'])
+        tree.links.new(bump.outputs['Normal'], node.inputs['Normal'])
 
     materials[key] = mat
 
@@ -177,10 +193,29 @@ def furnace():
     for i in range(17):
         pipe((-.24,-2.23,2.88+i*.34),(.24,-2.23,2.88+i*.34),.033,'brass')
 
+    # Radial pressure gauges, inspection flanges, top stays and steam bypasses.
+    for a in angles(12):
+        for z,r in ((.82,3.06),(2.58,2.81),(4.37,1.98),(8.22,2.11),(12.61,1.37)):
+            for delta in (-.14,0,.14):
+                pipe(radial(a+delta,r-.05,z),radial(a+delta,r+.058,z),.056,'rim',6)
+        pipe(radial(a,2.1,8.46),radial(a,1.05,10.76),.028,'iron',6)
+        pipe(radial(a,2.15,3.01),radial(a,1.7,4.12),.105,'iron',8)
+        for z in (5.81,6.26):
+            box(radial(a,1.76,z),(.08,.26,.13),'brass',a)
+
+    for a in angles(4):
+        for delta in (-.11,.11):
+            b=a+delta
+            pipe(radial(b,3.53,.56),radial(b,3.4,2.85),.16,'rust')
+            pipe(radial(b,3.4,2.85),radial(b,2.24,3.36),.16,'copper')
+            pipe(radial(b,2.24,3.36),radial(b,2.1,4.36),.16,'copper')
+            for z in (.82,1.65,2.39,2.77):
+                x,y,_=radial(b,3.57-.06*z,z)
+                drum(z,.115,.208,'steel',None,x,y,12)
+
+    wheel(0,-3.57,1.65,.59)
     finish('Furnace')
 
-
-furnace()
 
 
 def window_unit(x, y, z, a, width=.85, height=.87):
@@ -218,20 +253,29 @@ def gable(x, w, d, z, rise, mat):
             y = (d+.42)*(i/rows-.5)
             slab(y,0,.171,(length-.05,.038,.041),'iron')
 
-        drift = .57 if s<0 else .33
-        for i in range(38):
-            y = (d+.42)*(i/38-.5)
-            drift = max(.08,min(.94,drift+rng.uniform(-.19,.19)))
-            slab(y,-length*(1-drift)/2,.216,(length*drift,d/36+.03,.118),'snow')
-            slab(y,length*.465,.208,(rng.uniform(.13,.57),d/36+.03,.09),'ice')
+        # Windblown drifts thinning out along the seam and eaves.
+        verts, polys = [], []
+        for i in range(57):
+            v = (d+.44)*(i/56-.5)
+            drift = (.71 if s<0 else .52) + .12*sin(v*4) + .09*cos(9*v) + rng.uniform(-.075,.075)
+
+            for j in range(11):
+                t = j/10
+                shift = length*(t*drift-.5)
+                depth = .16 + (.131+rng.uniform(-.026,.026)) * sin(t*pi)**.44
+                verts.append((x+s*(w/4+shift*cos(a)),v,z+rise/2-shift*sin(a)+depth))
+                if i*j:
+                    k = i*11+j
+                    face = (k-12,k-11,k,k-1)
+                    polys.append(face if s>0 else face[::-1])
+
+        solid(verts,polys,'snow')
+        for i in range(33):
+            slab((d+.44)*(i/33-.5),length*.46,.171,(rng.uniform(.04,.32),d/32,.062),'ice')
 
         for i in range(5):
             y = (d+.45)*(i/4-.5)
             slab(y,0,.24,(length,.075,.055),'steel')
-
-        for i in range(6):
-            y = rng.uniform(-d/2,d/2)
-            slab(y,rng.uniform(.0,.25),.198,(length*.38,rng.uniform(.09,.24),.06),'snow')
 
         for i in range(21):
             y = rng.uniform(-d/2,d/2)
@@ -380,6 +424,7 @@ def building(name, w, d, h, roof):
     finish(name)
 
 
+furnace()
 building('Lodge',4.8,6.5,2.84,1.53)
 building('Hospital',5.55,6.21,4.42,1.68)
 building('Foundry',6.56,6.86,3.8,1.42)
@@ -451,9 +496,9 @@ def show_models():
         space.shading.cavity_type = 'BOTH'
         space.shading.show_shadows = True
         from mathutils import Euler
-        space.region_3d.view_rotation = Euler((radians(59), 0, radians(12))).to_quaternion()
+        space.region_3d.view_rotation = Euler((radians(52), 0, radians(12))).to_quaternion()
         space.region_3d.view_location = (0, 4 if len(models)<9 else 0, 4)
-        space.region_3d.view_distance = 61
+        space.region_3d.view_distance = 55
         space.region_3d.view_perspective = 'ORTHO'
 
 
@@ -619,6 +664,12 @@ show_models()
 
 if bpy.app.background:
     bpy.data.scenes.remove(bpy.data.scenes['Scene'])
+    # Keep the library framed on first open, even with the default Blender layout.
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type == 'VIEW_3D':
+                area.spaces.active.shading.light = 'STUDIO'
+
     bpy.ops.wm.save_as_mainfile(filepath=str(root/'blender'/'NorthReach.blend'), compress=True)
     bpy.ops.export_scene.gltf(filepath=str(root/'public'/'district.glb'), use_active_scene=True,
                               export_format='GLB', export_yup=True)
