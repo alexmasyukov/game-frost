@@ -1,4 +1,5 @@
 import './style.css'
+import {rig} from './walkers.js'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
@@ -22,7 +23,7 @@ const V=T.Vector3
 controls.enableDamping=true
 controls.maxPolarAngle=1.48
 controls.minDistance=4
-controls.maxDistance=145
+controls.maxDistance=220
 controls.screenSpacePanning=false
 const fill=new T.DirectionalLight(0xbfddff,1.02)
 fill.position.set(10,7,24)
@@ -50,7 +51,7 @@ const snow=new T.Points(snowGeometry,new T.PointsMaterial({
 }))
 scene.add(snow)
 
-let current, atlas, selected, inspection
+let current, atlas, selected, inspection, animateInspection
 const gltf=await new GLTFLoader().loadAsync('/district.glb').catch(error=>{
   $('#wait').textContent='Не удалось загрузить модели. Обновите страницу.'
   throw error
@@ -68,6 +69,7 @@ let isMap=false
 
 function view(model) {
   selected=model
+  animateInspection=null
   current.group.visible=!selected
   if(inspection) studio.remove(inspection)
   scene.remove(studio)
@@ -84,6 +86,7 @@ function view(model) {
   if(model) {
     const [name,description,radius]=catalogue[model.name]
     inspection=library[model.name].clone()
+    if(model.name==='Walker') animateInspection=rig(inspection)
     studio.add(inspection)
     scene.add(studio)
     const box=new T.Box3().setFromObject(inspection)
@@ -97,7 +100,7 @@ function view(model) {
     $('aside p').textContent=description
     $('.steps span').textContent=Object.keys(catalogue).indexOf(model.name)+1+' / '+Object.keys(catalogue).length
   } else if(isMap) {
-    const d=portrait()?Math.max(108,86/aspect):Math.max(98,91/aspect)
+    const d=portrait()?Math.max(108,86/aspect):Math.max(98,111/aspect)
     target.set(0,2.4,0)
     camera.position.copy(target).add(new V(0,.785,.62).multiplyScalar(d))
   } else {
@@ -181,7 +184,8 @@ const ray=new T.Raycaster()
 let start
 function pick(e) {
   ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},camera)
-  return ray.intersectObjects(current.models,false)[0]?.object
+  const hit=ray.intersectObjects(current.models,true)[0]?.object
+  return hit?.parent.name==='Walker'?hit.parent:hit
 }
 
 canvas.addEventListener('pointerdown',e=>{start=[e.clientX,e.clientY]})
@@ -230,6 +234,10 @@ renderer.setAnimationLoop(ms=>{
   scene.fog.near=d-(isMap||selected?0:6)
   scene.fog.far=d+(selected?22:isMap?92:76)
   if(!selected) current.animate(time)
+  else if(animateInspection) animateInspection(time)
+  if((!selected||animateInspection)&&Math.floor(time*20)!==Math.floor((time-dt)*20)) {
+    renderer.shadowMap.needsUpdate=true
+  }
   if(isMap&&!selected) {
     for(const model of current.models) {
       const p=model.position.clone()

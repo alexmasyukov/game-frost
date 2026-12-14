@@ -1,3 +1,4 @@
+import { patrol, rig } from './walkers.js'
 import * as T from 'three'
 import { random, texture, ground, forest } from './landscape.js'
 
@@ -16,7 +17,8 @@ export const catalogue = {
   Heater:['Обогреватель','Промежуточный узел отопления с ручным вентилем подачи пара.',1.09],
   Spruce:['Ель','Снег лежит на густых нижних лапах, укрывая ствол от ветра.',1.65],
   Pine:['Сосна','Над сугробами поднимается высокая крона с открытым стволом.',1.95],
-  Snag:['Сухостой','Обломанные ветви едва выступают из снега на краю леса.',1.43]
+  Snag:['Сухостой','Обломанные ветви едва выступают из снега на краю леса.',1.43],
+  Walker:['Паровой ходок','Шесть опор поочерёдно несут котёл. Четыре гибких захвата подбирают грузы со снега.',3.38]
 }
 
 const tau=Math.PI*2
@@ -26,6 +28,7 @@ const polar=(r,a,y)=>new V(Math.sin(a)*r,y,Math.cos(a)*r)
 
 export function district(library,isMap,portrait) {
   const group=new T.Group()
+  const walkers=[]
   const models=[],footprints=[],plumes=[],lightSources=[],wires=[]
   const point=(model,x,y,z)=>model.localToWorld(new V(x,y,z))
   const wire=(a,b)=>wires.push(a,b)
@@ -48,7 +51,10 @@ export function district(library,isMap,portrait) {
     model.scale.setScalar(scale)
     group.add(model)
     models.push(model)
-    footprints.push([x,z,catalogue[key][2]*scale])
+    if(key==='Walker') {
+      walkers.push(isMap?rig(model):patrol(model,walkers.length))
+    }
+    if(key!=='Walker'||isMap) footprints.push([x,z,catalogue[key][2]*scale])
 
     function emit(u,h,v,width,drift) {
       plumes.push([point(model,u,h,v),width,drift])
@@ -92,11 +98,12 @@ export function district(library,isMap,portrait) {
 
   if(isMap) {
     const keys=Object.keys(catalogue)
-    const order=[0,6,3,7,2,1,5,8,4,9,10,11,12,13,14]
+    const order=[0,6,3,7,2,1,5,8,4,9,10,11,12,13,14,15]
     const cols=4
+    const spacing=portrait?10.5:15
     order.forEach((idx,i)=>{
-      const scale=[.79,1,1,.87,1,1,.76,1,.9,1.38,1.3,1.42,1,1,1][idx]
-      add(keys[idx],(i%cols-1.5)*12,(Math.floor(i/cols)-1.5)*13,-.42,scale)
+      const scale=[.79,1,1,.87,1,1,.76,1,.9,1.38,1.3,1.42,1,1,1,1.24][idx]
+      add(keys[idx],(i%cols-1.5)*spacing,(Math.floor(i/cols)-1.5)*13,-.42,scale)
     })
   } else {
     add('Furnace',0,0,-.23)
@@ -135,6 +142,7 @@ export function district(library,isMap,portrait) {
       }
     }
 
+    for(let i=0;i<5;i++) add('Walker',0,0)
     group.add(forest(library))
     infrastructure(group)
     const cable=new T.BufferGeometry().setFromPoints(wires)
@@ -178,6 +186,7 @@ export function district(library,isMap,portrait) {
   }
 
   function animate(time) {
+    for(const walk of walkers) walk(time)
     for(const [mist,x] of haze) {
       mist.position.x=x+Math.sin(mist.id+time*.18)*4
     }

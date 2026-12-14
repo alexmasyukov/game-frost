@@ -62,7 +62,7 @@ export function forest(library) {
     for(let j=-33;j<=33;j++) {
       const x=(i+random()*.84)*2.58, z=(j+random()*.84)*2.58
       const r=Math.hypot(x,z)
-      if(r<30.6||r>85) continue
+      if(r<34.5||r>85) continue
       const grove=noise(x*.059+4,z*.059+2)
       const density=clamp((grove-.38)*2.26)*T.MathUtils.smoothstep(r,30,37)
       if(random()>density||Math.abs(x)<4.2) continue
@@ -128,8 +128,8 @@ export function ground(isMap, footprints) {
   const color=new T.Color()
 
   for(let i=0;i<pos.count;i++) {
-    const x=isMap?pos.getX(i):fieldCoordinate(pos.getX(i))
-    const z=isMap?pos.getZ(i):fieldCoordinate(pos.getZ(i))
+    const x=fieldCoordinate(pos.getX(i))
+    const z=fieldCoordinate(pos.getZ(i))
     const r=Math.hypot(x,z)
     const field=isMap?0:T.MathUtils.smoothstep(r,27.5,35)
     const n=noise(x*.69,z*.69)
@@ -194,7 +194,7 @@ export function prepareModels(gltf) {
       roughnessFactor=.91-.69*surface.y;`)
   }
 
-  for(const group of gltf.scene.children) {
+  function prepareMesh(group) {
     const positions=[],normals=[],indices=[],colors=[],finish=[]
     group.traverse(mesh=>{
       if(!mesh.isMesh) return
@@ -222,7 +222,31 @@ export function prepareModels(gltf) {
     const model=new T.Mesh(geometry,material)
     model.castShadow=model.receiveShadow=true
     model.name=group.name
-    library[group.name]=model
+    return model
+  }
+
+  for(const group of gltf.scene.children) {
+    if(group.name!=='Walker') {
+      library[group.name]=prepareMesh(group)
+      continue
+    }
+
+    const robot=new T.Group()
+    robot.name=group.name
+    const prototypes=new Map()
+
+    for(const joint of group.children) {
+      const key=joint.name.startsWith('Arm')&&joint.name.endsWith('_11')?'Claw':joint.name.replace(/[0-9_]/g,'')
+      if(!prototypes.has(key)) prototypes.set(key,prepareMesh(joint))
+      const part=prototypes.get(key).clone()
+      part.name=joint.name
+      part.position.copy(joint.position)
+      part.quaternion.copy(joint.quaternion)
+      part.scale.copy(joint.scale)
+      robot.add(part)
+    }
+
+    library.Walker=robot
   }
   return library
 }

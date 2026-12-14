@@ -688,6 +688,113 @@ def winter_tree(name, height, floors, radius):
 winter_tree('Spruce',6.6,8,1.54)
 winter_tree('Pine',7.5,5,1.86)
 winter_tree('Snag',4.8,0,0)
+
+
+def walker():
+    # Each part has its origin at its joint. Repeated parts share their mesh.
+    root_obj = bpy.data.objects.new('Walker', None)
+    scene.collection.objects.link(root_obj)
+    root_obj.location = (18,-19.5,0)
+    parts = {}
+
+    def part(key):
+        finish(key)
+        obj = models.pop()
+        obj.parent = root_obj
+        obj.location = (0,0,0)
+        parts[key] = obj.data
+        bpy.data.objects.remove(obj,do_unlink=True)
+
+    def mount(key, name, p, q=None):
+        obj = bpy.data.objects.new(name, parts[key])
+        scene.collection.objects.link(obj)
+        obj.parent = root_obj
+        obj.location = p
+        if q is not None:
+            delta = Vector(q)-Vector(p)
+            obj.rotation_mode = 'QUATERNION'
+            obj.rotation_quaternion = delta.to_track_quat('Z','Y')
+            obj.scale.z = delta.length
+
+    # A riveted pressure hull with a frontal bullseye lens and a hot exhaust grille.
+    for z,h,r,m,t in [
+        (-.81,.31,.49,'iron',.96),(-.52,.16,.97,'brass',1.02),
+        (-.36,.49,.97,'heat',1.04),(.12,.14,1.09,'iron',1.09),
+        (.25,.58,1.04,'rust',.84),(.82,.13,.87,'patina',.85),
+        (.93,.3,.84,'iron',.57),(1.23,.16,.65,'snow',.28)
+    ]:
+        drum(z,h,r,m,t,n=20)
+
+    for a in angles(20):
+        pipe(radial(a,1,-.41),radial(a,1.07,.14),.064,'steel',6)
+        pipe(radial(a,1.04,.21),radial(a,.87,.83),.046,'copper',6)
+        pipe(radial(a,1.02,.2),radial(a,1.127,.2),.051,'brass',6)
+
+    for s in (-1,1):
+        stack(.49*s,.48,.83,1.08 if s>0 else .84,.19)
+        drum(-.48,1.18,.21,'patina',None,1.05*s,.17,10)
+        for z in (-.45,.03,.59):
+            drum(z,.078,.244,'brass',None,1.05*s,.17,10)
+        pipe((s*1.05,.17,.68),(s*.52,.17,1.02),.12,'copper')
+        pipe((s*.69,-.72,.48),(s*.81,-1.03,.48),.19,'steel',12)
+        pipe((s*.81,-1.03,.48),(s*.84,-1.08,.48),.123,'lamp',12)
+
+    for y,r,m in [(-.91,.5,'iron'),(-1.06,.43,'brass'),(-1.19,.34,'coal'),(-1.26,.29,'fire'),(-1.32,.18,'lamp')]:
+        pipe((0,y+.16,.31),(0,y,.31),r,m,16)
+    part('Hull')
+    mount('Hull','Hull',(0,0,2.37))
+
+    for name,r in [('Femur',.174),('Shin',.132),('Tendril',.104)]:
+        drum(0,1,r,'steel',r*.64,n=8)
+        drum(0,.34,r*1.34,'copper',r*1.19,n=10)
+        for z in (.03,.33,.83):
+            drum(z,.078,r*1.43,'brass' if z<.8 else 'patina',n=10)
+        if name!='Tendril':
+            for s in (-1,1):
+                pipe((r*s,0,.19),(r*s,0,.91),r*.34,'rim',6)
+            drum(-.055,.14,r*1.65,'iron',n=12)
+            drum(-.044,.038,r*1.71,'brass',n=12)
+
+        part(name)
+
+    drum(0,.16,.29,'iron',.23,n=8)
+    drum(.16,.17,.21,'copper',.13,n=8)
+    for a in angles(3):
+        pipe(radial(a,.14,.15),radial(a,.42,.045),.083,'steel',6,.027)
+    part('Foot')
+
+    for i in range(6):
+        s = -1 if i<3 else 1
+        f = i%3-1
+        hip = (s*.8,f*.51,2.12)
+        knee = (s*(2.03-.38*abs(f)),f*1.57,2.97)
+        toe = (s*(2.74-.63*abs(f)),f*2.08,.02)
+        mount('Femur',f'Femur{i}',hip,knee)
+        mount('Shin',f'Shin{i}',knee,toe)
+        mount('Foot',f'Foot{i}',toe)
+
+    drum(0,.35,.12,'iron',.15,n=10)
+    drum(.35,.13,.14,'lamp',.094,n=10)
+    for a in angles(3):
+        pipe(radial(a,.08,.17),radial(a,.22,.63),.061,'copper',6)
+        pipe(radial(a,.22,.63),radial(a,.12,1),.052,'steel',6,.014)
+    part('Claw')
+
+    for i in range(4):
+        s = -1 if i<2 else 1
+        outer = i%2
+        prev = (.55*s,-.71,2.13)
+        for j in range(12):
+            t = (j+1)/12
+            q = (s*(.55+t*(.34+outer*.87)+.41*sin(t*tau)), -.71-2.63*t,
+                 2.13-1.44*sin(t*2.14)+outer*.83*sin(t*pi))
+            mount('Claw' if j==11 else 'Tendril', f'Arm{i}_{j}',prev,q)
+            prev = q
+
+    models.append(root_obj)
+
+
+walker()
 show_models()
 
 if bpy.app.background:
