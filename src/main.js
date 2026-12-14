@@ -74,7 +74,7 @@ controls.addEventListener('change',()=>{
 
 let current, atlas, selected, inspection, animateInspection
 const loader=new GLTFLoader()
-const library=await loader.loadAsync(import.meta.env.BASE_URL+'district.glb?v=2').then(prepareModels).catch(error=>{
+const library=await loader.loadAsync(import.meta.env.BASE_URL+'district.glb?v=3').then(prepareModels).catch(error=>{
   $('#wait').textContent='Не удалось загрузить модели. Обновите страницу.'
   throw error
 })
@@ -272,7 +272,7 @@ renderer.setAnimationLoop(ms=>{
   scene.fog.near=d-(isMap||selected?0:13)-haze*15
   scene.fog.far=d+(selected?22:isMap?92:58)*(1-haze*.46)
   if(!selected) current.animate(time,camera,gust,dt)
-  else if(animateInspection) animateInspection(time)
+  else if(animateInspection) animateInspection(time,gust)
   updateShadows(selected?inspection:current.group,ms,quality)
   snow.update(dt,storm?6+gust*10:0)
   renderer.render(scene,camera)

@@ -19,7 +19,7 @@ palette = {
     "ash":"65717a", "soot":"3e4548",
     "coal": "12141a", "iron": "27292b", "steel": "494a49", "rim": "777975",
     "brass": "876c54", "copper": "774a38", "rust": "553731", "oxblood": "782d21",
-    "wood": "49382d", "pine": "795d44", "oak": "302724", "cloth": "938372",
+    "wood": "49382d", "pine": "795d44", "oak": "302724", "cloth": "938372", "canvas":"675e55", "seam":"453d36",
     "hemp": "856547", "ice": "7392a9", "snow": "a6becb", "white": "bab6a5",
     "glass": "324040", "fire": "df481c", "lamp": "d66b42", "heat": "f4390e",
 }
@@ -594,10 +594,54 @@ def window_unit(x, y, z, a, width=.85, height=.87):
     piece(.14,width+.23,.095,'ice',-height/2-.035)
 
 
-def gable(x, w, d, z, rise, mat):
-    solid([(x+u,v,h) for v in (-d/2,d/2)
-           for u,h in ((-w/2,z),(w/2,z),(0,z+rise))],
-          [(0,1,2),(5,4,3),(0,3,4,1),(1,4,5,2),(2,5,3,0)],mat)
+def tent_skin(sign,wind):
+    # Each bay spans two guy lines. Narrow dark seams lie on the lines of tension.
+    anchors=(-2.36,-1.3,0,1.3,2.36)
+    columns=(0,.042,.18,.33,.5,.67,.82,.958,1)
+    # Concentrate vertices on the flexible bottom half, below the frozen ridge.
+    rows=(0,.22,.4,.54,.61,.67,.73,.8,.87,.94,1)
+    stride=len(rows)
+    for left,right in zip(anchors,anchors[1:]):
+        pts=[]
+        for u in columns:
+            v=left+(right-left)*u
+            for t in rows:
+                slack=sin(pi*u)*sin(pi*t)
+                fold=slack*(.016*cos(13*u+3*t)-.028)
+                x=sign*(2*t+fold)
+                if .56<t<1 and 0<u<1:
+                    weight=sin(pi*(t-.56)/.44)*sin(pi*u)
+                    # Avoid tugging the cloth through the stove collar.
+                    if sign>0:
+                        weight*=min(1,max(0,(hypot(x-.99,v-1.23)-.22)*4))
+                    wind[len(vertices)+len(pts)]=(Vector((.082,0,sign*.035))*weight,2.7*v+4*t+sign*.52)
+                pts.append((x,v,3.555-3.185*t))
+
+        quads=[]
+        for k in range(len(columns)-1):
+            for j in range(stride-1):
+                i=k*stride+j
+                face=(i,i+1,i+stride+1,i+stride)
+                quads.append(face if sign>0 else face[::-1])
+        start=len(slots)
+        solid(pts,quads,'canvas')
+        for j in range(stride-1):
+            slots[start+j]=slots[-1-j]='seam'
+
+
+def gable(x, w, d, z, rise, mat, wind=None):
+    if wind is not None:
+        for s in (-1,1):
+            # A folded underlap closes the overhang when viewed from below.
+            for side in (-1,1):
+                solid([(0,s*d/2,3.555),(0,s*2.36,3.555),(2*side,s*2.36,z),(2*side,s*d/2,z)],
+                      [(0,1,2,3) if s*side>0 else (3,2,1,0)],'seam')
+            solid([(-2,s*d/2,z),(2,s*d/2,z),(0,s*d/2,3.555)],
+                  [(0,1,2) if s<0 else (0,2,1)],mat)
+    else:
+        solid([(x+u,v,h) for v in (-d/2,d/2)
+               for u,h in ((-w/2,z),(w/2,z),(0,z+rise))],
+              [(0,1,2),(5,4,3),(0,3,4,1),(1,4,5,2),(2,5,3,0)],mat)
     a = atan2(rise,w/2)
     length = hypot(w/2,rise)+.39
 
@@ -605,13 +649,15 @@ def gable(x, w, d, z, rise, mat):
         def slab(y, shift, h, size, m):
             box((x+s*(w/4+shift*cos(a)),y,z+rise/2-shift*sin(a)+h),size,m,0,s*a)
 
-        slab(0,0,.03,(length,d+.55,.15),'iron')
-        slab(0,0,.12,(length-.13,d+.44,.08),'steel')
-        rows = int(d/.19)
-
-        for i in range(rows):
-            y = (d+.42)*(i/rows-.5)
-            slab(y,0,.171,(length-.05,.038,.041),'iron')
+        if wind is not None:
+            tent_skin(s,wind)
+        else:
+            slab(0,0,.03,(length,d+.55,.15),'iron')
+            slab(0,0,.12,(length-.13,d+.44,.08),'steel')
+            rows = int(d/.19)
+            for i in range(rows):
+                y = (d+.42)*(i/rows-.5)
+                slab(y,0,.171,(length-.05,.038,.041),'iron')
 
         # Windblown drifts thinning out along the seam and eaves.
         verts, polys = [], []
@@ -638,9 +684,14 @@ def gable(x, w, d, z, rise, mat):
             v=(i/6-.5)*d
             cap(x+s*(w/2+.09),v,z+.087,.13,d*.085,.13,n=8)
 
-        for i in range(5):
-            y = (d+.45)*(i/4-.5)
-            slab(y,0,.24,(length,.075,.055),'steel')
+        if wind is not None:
+            for y in (-2.36,2.36):
+                pipe((x,y,3.555),(x+s*2,y,.37),.055,'hemp',6)
+            pipe((x+s*2,-2.36,.37),(x+s*2,2.36,.37),.064,'oak',6)
+        else:
+            for i in range(5):
+                y = (d+.45)*(i/4-.5)
+                slab(y,0,.24,(length,.075,.055),'steel')
 
         for i in range(21):
             y = rng.uniform(-d/2,d/2)
@@ -900,7 +951,8 @@ building('Foundry',6.56,6.86,3.8,1.42)
 
 def tent():
     box((0,0,.15),(3.91,4.66,.45),'oak')
-    gable(0,3.62,4.3,.37,2.87,'cloth')
+    wind={}
+    gable(0,3.62,4.3,.37,2.87,'cloth',wind)
 
     for s in (-1,1):
         for y in (-2.43,-1.3,0,1.3,2.43):
@@ -913,6 +965,26 @@ def tent():
         box((0,s*2.29,1.18),(.07,.05,1.62),'oak')
         box((0,s*2.26,2.32),(1.66,.19,.15),'wood')
 
+        # Two overlapping door curtains. The free edges lift clear of the frame.
+        for side in (-1,1):
+            pts,quads=[],[]
+            for j in range(11):
+                t=j/10
+                for k in range(5):
+                    u=k/4
+                    px=side*(.67-u*(.61-.081*sin(t*pi)))
+                    py=s*(2.315+.055*sin(u*pi)+.06*u*t)
+                    pz=2.23-1.82*t+.085*u*t
+                    weight=(t**1.5)*u
+                    wind[len(vertices)+len(pts)]=(Vector((side*.045,s*.077,.031))*weight,
+                                                  3*t+side*1.31+s)
+                    pts.append((px,py,pz))
+                    if j*k:
+                        i=j*5+k
+                        face=(i-6,i-5,i,i-1)
+                        quads.append(face if s*side<0 else face[::-1])
+            solid(pts,quads,'canvas')
+
     stack(.99,1.23,1.42,2.42,.145)
     banks(1.83,2.19)
     # Compact iron stove, flue elbow, perforated draught grille.
@@ -924,6 +996,21 @@ def tent():
         box((1.32+(j-1)*.067,-2.642,.48),(.033,.024,.19),'fire')
     tube([(1.32,-2.33,.77),(1.32,-2.33,1.56),(.86,-2.33,1.56),(.86,-1.87,1.56)],.09)
     finish('Tent')
+    obj=models[-1]
+    obj.shape_key_add(name='Basis')
+    # Blend two quarter-cycle offsets to send a wave down the fabric.
+    scene.frame_end=192
+    for name,wave,driver in [('WindSin',sin,cos),('WindCos',cos,lambda t:-sin(t))]:
+        key=obj.shape_key_add(name=name,from_mix=False)
+        key.slider_min=-1
+        for index,(amplitude,phase) in wind.items():
+            key.data[index].co+=amplitude*wave(phase)
+        # Eight-second loop for Blender playback. Three.js sets its own weather weights.
+        for frame in range(1,194,4):
+            t=tau*(frame-1)/scene.frame_end
+            key.value=(.35+.09*sin(2*t))*driver(4*t+.35*sin(3*t))
+            key.keyframe_insert(data_path='value',frame=frame)
+    scene.frame_set(1)
 
 
 tent()
@@ -1638,4 +1725,5 @@ if bpy.app.background:
     bpy.ops.wm.save_as_mainfile(filepath=str(root/'blender'/'NorthReach.blend'), compress=True)
 
     bpy.ops.export_scene.gltf(filepath=str(root/'public'/'district.glb'), use_active_scene=True,
-                              export_format='GLB', export_yup=True)
+                              export_format='GLB', export_yup=True, export_morph_normal=False,
+                              export_animations=False)

@@ -8,8 +8,23 @@ export function mechanism(model,phase=0) {
   }
 
   switch(model.name){
-    case 'Walker':
-      return rig(model)
+    case 'Tent': {
+      const {WindSin,WindCos}=model.morphTargetDictionary
+      const weights=model.morphTargetInfluences
+      // Delay the wave across the camp in the same direction as the snow.
+      const delay=.46*model.position.x+.11*model.position.z
+
+      return (time,gust=0)=>{
+        const wave=3.4*time-delay+.35*Math.sin(1.7*time+delay)
+        const strength=.35+.09*Math.sin(1.16*time-delay)+.55*gust
+        weights[WindSin]=strength*Math.cos(wave)
+        weights[WindCos]=-strength*Math.sin(wave)
+      }
+    }
+    case 'Walker': {
+      const animate=rig(model)
+      return time=>animate(time)
+    }
     case 'Foundry': {
       const gear=moving('BullGear')
       const pinion=moving('Pinion')

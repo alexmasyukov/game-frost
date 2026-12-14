@@ -232,7 +232,7 @@ export function district(library,isMap,portrait) {
   const flow=new V()
 
   function animate(time,camera,gust=0,dt=0) {
-    for(const motion of motions) motion(time)
+    for(const motion of motions) motion(time,gust)
     if(gust) {
       drift+=dt*(4+gust*6)
       camera.updateMatrixWorld()

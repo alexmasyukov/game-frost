@@ -288,6 +288,7 @@ export function prepareModels(gltf) {
 
   function prepareMesh(group) {
     const positions=[],normals=[],indices=[],colors=[],finish=[]
+    const morphs=new Map()
     group.traverse(mesh=>{
       if(!mesh.isMesh) return
       const {position,normal}=mesh.geometry.attributes
@@ -303,6 +304,13 @@ export function prepareModels(gltf) {
         colors.push(color.r*tone,color.g*tone,color.b*tone)
         finish.push(intensity,metalness)
       }
+      // Keep the Blender shape keys aligned with the merged material primitives.
+      for(const [name,key] of Object.entries(mesh.morphTargetDictionary??{})) {
+        const delta=mesh.geometry.morphAttributes.position[key]
+        if(!morphs.has(name)) morphs.set(name,[])
+        const values=morphs.get(name)
+        for(let i=0;i<delta.count;i++) values.push(delta.getX(i),delta.getY(i),delta.getZ(i))
+      }
       for(const index of mesh.geometry.index.array) indices.push(index+offset)
     })
 
@@ -310,6 +318,14 @@ export function prepareModels(gltf) {
     geometry.setIndex(indices)
     for(const [key,values] of Object.entries({position:positions,normal:normals,color:colors,finish})) {
       geometry.setAttribute(key,new T.Float32BufferAttribute(values,key==='finish'?2:3))
+    }
+    if(morphs.size) {
+      geometry.morphTargetsRelative=true
+      geometry.morphAttributes.position=Array.from(morphs,([name,values])=>{
+        const attr=new T.Float32BufferAttribute(values,3)
+        attr.name=name
+        return attr
+      })
     }
     const model=new T.Mesh(geometry,material)
     model.castShadow=model.receiveShadow=true
