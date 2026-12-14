@@ -1,4 +1,5 @@
-import { patrol } from './walkers.js'
+import { billboards } from './billboards.js'
+import { patrol, batchLimbs } from './walkers.js'
 import { mechanism } from './machinery.js'
 import * as T from 'three'
 import { random, texture, ground, forest, basin, mineSite } from './landscape.js'
@@ -39,15 +40,13 @@ export function district(library,isMap,portrait) {
   const point=(model,x,y,z)=>model.localToWorld(new V(x,y,z))
   const wire=(a,b)=>wires.push(a,b)
 
+  const ember=new T.Color(0xff5423)
+
   function lamp(position,size,strength) {
-    const sprite=new T.Sprite(new T.SpriteMaterial({
-      map:glow,color:0xff5423,opacity:strength,transparent:true,depthWrite:false,
-      blending:T.AdditiveBlending,fog:false
-    }))
-    sprite.scale.setScalar(size)
-    sprite.position.copy(position)
-    group.add(sprite)
-    lightSources.push([sprite,strength*(size>5?.65:.32)])
+    lightSources.push({
+      position,width:size,height:size,color:ember,angle:0,
+      strength:strength*(size>5?.65:.32),phase:lightSources.length
+    })
   }
 
   function add(key,x,z,yaw=0,scale=1) {
@@ -59,6 +58,7 @@ export function district(library,isMap,portrait) {
     models.push(model)
     const motion=key==='Walker'&&!isMap?patrol(model,walkerCount++):mechanism(model,x)
     if(motion) motions.push(motion)
+    if(key==='Walker') motions.push(batchLimbs(model))
     if(key!=='Walker'||isMap) footprints.push([x,z,catalogue[key][2]*scale])
 
     function emit(u,h,v,width,drift) {
@@ -188,55 +188,66 @@ export function district(library,isMap,portrait) {
   function dispose(){
     terrain.geometry.dispose()
     terrain.material.dispose()
-    for(const sprite of group.children) {
-      if(sprite.isSprite) sprite.material.dispose()
-    }
+    group.traverse(obj=>{
+      if(obj.isInstancedMesh) obj.dispose()
+      if(obj.geometry?.isInstancedBufferGeometry) {
+        obj.geometry.dispose()
+        obj.material.dispose()
+      }
+    })
   }
 
   const steam=[]
   const haze=[]
+  const mistColor=new T.Color(0xb6dcf5)
+  const soot=new T.Color(0x445868)
+  const vapour=new T.Color(0xc7d4d9)
+
   if(!isMap){
     for(let j=0;j<46;j++){
-      const mist=new T.Sprite(new T.SpriteMaterial({
-        map:smog,color:0xb6dcf5,transparent:true,depthWrite:false,opacity:.19
-      }))
-      mist.position.copy(polar(16+random()*22,j*2.4,random()*8))
-      mist.scale.set(14+random()*18,3.4+random()*5,1)
-      haze.push([mist,mist.position.x])
-      group.add(mist)
-    }
-  }
-  for(const [origin,width,drift] of plumes) {
-    const count=width>2?22:9
-    for(let j=0;j<count;j++) {
-      const puff=new T.Sprite(new T.SpriteMaterial({
-        map:smog,transparent:true,depthWrite:false,rotation:random()*tau,
-        color:width>1.25?0x445868:0xc7d4d9
-      }))
-      group.add(puff)
-      steam.push([puff,origin,width,drift,(j+random())/count,random()-.5])
+      const position=polar(16+random()*22,j*2.4,random()*8)
+      haze.push({
+        position,x:position.x,phase:j,width:14+random()*18,height:3.4+random()*5,
+        color:mistColor,opacity:.19,angle:0
+      })
     }
   }
 
-  function animate(time) {
-    for(const motion of motions) motion(time)
-    for(const [mist,x] of haze) {
-      mist.position.x=x+Math.sin(mist.id+time*.18)*4
+  for(const [origin,width,drift] of plumes) {
+    const count=width>2?22:9
+    for(let j=0;j<count;j++) {
+      steam.push({
+        position:new V(),origin,w:width,h:drift,off:(j+random())/count,sway:random()-.5,
+        color:width>1.25?soot:vapour
+      })
     }
-    for(const [p,origin,w,h,off,sway] of steam) {
+  }
+
+  const drawMist=billboards(group,[...haze,...steam],smog)
+  const drawLights=billboards(group,lightSources,glow,true)
+
+  function animate(time,camera) {
+    for(const motion of motions) motion(time)
+    for(const mist of haze) {
+      mist.position.x=mist.x+Math.sin(mist.phase+time*.18)*4
+    }
+    for(const p of steam) {
+      const {origin,w,h,off,sway}=p
       const t=(off+time*(.45/(w+.74)))%1
       p.position.copy(origin)
       p.position.y+=h*(t*.8+Math.sin(t*1.68)*.39)
       p.position.x+=h*t*(t+.12)+sway*t*w*.7
       p.position.z+=Math.cos(8*t+off*6)*w*.24*t
-      p.material.opacity=(1-t)**1.4*(w>1.25?.63:.33)
-      p.material.rotation=off*21+t
-      p.scale.setScalar(w*(.63+t*2.54))
+      p.opacity=(1-t)**1.4*(w>1.25?.63:.33)
+      p.angle=off*21+t
+      p.width=p.height=w*(.63+t*2.54)
     }
 
-    for(const [sprite,strength] of lightSources) {
-      sprite.material.opacity=strength*(1+.045*Math.sin(time*4+sprite.id))
+    for(const light of lightSources) {
+      light.opacity=light.strength*(1+.045*Math.sin(time*4+light.phase))
     }
+    drawLights(camera)
+    drawMist(camera)
   }
 
   return {group,models,animate,dispose}

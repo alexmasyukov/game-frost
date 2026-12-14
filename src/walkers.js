@@ -99,3 +99,39 @@ export function patrol(model,index) {
     animate(time+index*.4,speed,true)
   }
 }
+
+// Keep the articulated meshes as picking targets and draw repeated links together.
+// Batches are local to one walker so off-screen walkers can still be culled.
+export function batchLimbs(model) {
+  const byGeometry=new Map()
+  for(const part of model.children) {
+    if(!byGeometry.has(part.geometry)) byGeometry.set(part.geometry,[])
+    byGeometry.get(part.geometry).push(part)
+  }
+
+  const batches=[]
+  for(const [geometry,parts] of byGeometry) {
+    if(parts.length<2) continue
+    const mesh=new T.InstancedMesh(geometry,parts[0].material,parts.length)
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    mesh.castShadow=mesh.receiveShadow=true
+    mesh.raycast=()=>{}
+    for(const part of parts) {
+      part.visible=false
+      part.matrixAutoUpdate=false
+    }
+    model.add(mesh)
+    batches.push({mesh,parts})
+  }
+
+  return ()=>{
+    for(const {mesh,parts} of batches) {
+      for(let i=0;i<parts.length;i++) {
+        parts[i].updateMatrix()
+        mesh.setMatrixAt(i,parts[i].matrix)
+      }
+      mesh.instanceMatrix.needsUpdate=true
+      mesh.computeBoundingSphere()
+    }
+  }
+}

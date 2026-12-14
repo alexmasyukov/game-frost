@@ -51,7 +51,26 @@ snowGeometry.setAttribute('position',new T.BufferAttribute(flakes,3))
 const snow=new T.Points(snowGeometry,new T.PointsMaterial({
   size:.154,map:texture('flake'),opacity:.87,transparent:true,depthWrite:false,color:0xe6f4ff
 }))
+// The flakes share a clock. Their positions stay on the GPU.
+const snowfall={value:0}
+snow.material.onBeforeCompile=shader=>{
+  shader.uniforms.snowTime=snowfall
+  shader.vertexShader='uniform float snowTime;\n'+shader.vertexShader.replace(
+    '#include <begin_vertex>',`
+      vec3 transformed=position;
+      float seed=float(gl_VertexID)*3.;
+      float drift=.91*snowTime+.49*(cos(seed)-cos(seed+snowTime));
+      transformed.x=mod(position.x+drift+40.,80.)-40.;
+      transformed.y=mod(position.y-(1.45+.64*sin(seed))*snowTime,40.);
+    `)
+}
 scene.add(snow)
+
+let dirty=true
+let activeUntil=0
+controls.addEventListener('change',()=>{
+  activeUntil=performance.now()+180
+})
 
 let current, atlas, selected, inspection, animateInspection
 const loader=new GLTFLoader()
@@ -71,6 +90,7 @@ const portrait=()=>innerWidth<innerHeight*.88
 let isMap=false
 
 function view(model) {
+  dirty=true
   selected=model
   animateInspection=null
   fill.intensity=(night?.21:.52)*(selected?2.5:1)
@@ -139,11 +159,15 @@ window.onhashchange=()=>mode(location.hash==='#objects')
 $('#town').onclick=()=>navigate(false)
 $('#atlas').onclick=()=>navigate(true)
 $('#reset').onclick=$('#close').onclick=()=>view()
-$('#snow').onclick=()=>$('#snow').setAttribute('aria-pressed',snow.visible=!snow.visible)
+$('#snow').onclick=()=>{
+  dirty=true
+  $('#snow').setAttribute('aria-pressed',snow.visible=!snow.visible)
+}
 $('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
 document.onfullscreenchange=()=>$('#full').innerHTML=icon(document.fullscreenElement?'exit':'full')
 let night=false
 $('#sun').onclick=()=>{
+  dirty=true
   night=!night
   $('#sun').innerHTML=icon(night?'moon':'sun')
   rim.intensity=night?560:1730
@@ -189,12 +213,15 @@ canvas.addEventListener('pointerup',e=>{
   if(!selected&&start&&e.button===0&&Math.hypot(start[0]-e.clientX,start[1]-e.clientY)<5) view(pick(e))
   start=null
 })
+let hover
 canvas.onpointermove=e=>{
-  const hit=!e.buttons&&!selected&&e.pointerType==='mouse'&&pick(e)
-  canvas.style.cursor=hit?'pointer':''
+  hover=!e.buttons&&!selected&&e.pointerType==='mouse'?e:null
+  if(!hover) canvas.style.cursor=''
 }
+canvas.onpointerleave=()=>{hover=null}
 
 window.onresize=()=>{
+  dirty=true
   renderer.setSize(innerWidth,innerHeight)
   const reflow=portrait()!==(camera.aspect<.88)
   camera.aspect=innerWidth/innerHeight
@@ -212,31 +239,46 @@ window.onresize=()=>{
 window.onresize()
 window.onhashchange()
 $('#wait').hidden=true
-let last=0
+let last=0,time=0,nextShadow=0
+
+document.addEventListener('visibilitychange',()=>{
+  last=0
+  dirty=true
+})
+
 renderer.setAnimationLoop(ms=>{
-  const time=ms*.001,dt=Math.min(time-last,.075)
-  last=time
+  if(document.hidden) return
+  const moving=ms<activeUntil
+  const animated=!selected||!!animateInspection
+  if(!dirty&&!moving&&!animated&&!snow.visible) return
+
+  // Render at 30 Hz while watching the town, up to 60 Hz during camera motion.
+  const interval=1000/(moving?60:30)
+  if(!dirty&&ms-last<interval-1) return
+
+  const dt=last?Math.min((ms-last)*.001,.1):0
+  last=ms
+  time+=dt
+  dirty=false
+
   // Clear the near rim at long range. Low camera angles remain available in town.
   const onRim=!isMap&&!selected?T.MathUtils.smoothstep(controls.getDistance(),35,60):0
   controls.maxPolarAngle=T.MathUtils.lerp(1.48,1.01,onRim)
   controls.update()
+  if(hover) {
+    canvas.style.cursor=!selected&&pick(hover)?'pointer':''
+    hover=null
+  }
   $('#needle').style.transform='rotate('+(-controls.getAzimuthalAngle())+'rad)'
   const d=controls.getDistance()
   scene.fog.near=d-(isMap||selected?0:13)
   scene.fog.far=d+(selected?22:isMap?92:58)
-  if(!selected) current.animate(time)
+  if(!selected) current.animate(time,camera)
   else if(animateInspection) animateInspection(time)
-  if((!selected||animateInspection)&&Math.floor(time*20)!==Math.floor((time-dt)*20)) {
+  if(animated&&ms>=nextShadow-1) {
     renderer.shadowMap.needsUpdate=true
+    nextShadow=ms+1000/15
   }
-  if(snow.visible){
-    for(let i=0;i<flakes.length;i+=3){
-      flakes[i]+=(.91+Math.sin(i+time)*.49)*dt
-      flakes[i+1]-=(1.45+Math.sin(i)*.64)*dt
-      if(flakes[i+1]<0)flakes[i+1]+=40
-      if(flakes[i]>40)flakes[i]-=80
-    }
-    snowGeometry.attributes.position.needsUpdate=true
-  }
+  if(snow.visible) snowfall.value+=dt
   renderer.render(scene,camera)
 })
