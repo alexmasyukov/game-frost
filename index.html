@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#101a22">
   <title>Северный рубеж — поселение и карта объектов</title>
   <link rel="icon" href="data:,">
-  <script type="module" crossorigin src="./assets/index-CpN_kOLK.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-Cr3n2znq.css">
+  <script type="module" crossorigin src="./assets/index-vBGps8F_.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CXN7F51b.css">
 </head>
 <body>
   <canvas id="world" aria-label="Трёхмерная сцена"></canvas>
@@ -23,12 +23,18 @@
     </nav>
     <div class="settings">
       <button id="sun" data-icon="sun" title="Сменить освещение"></button>
-      <button id="snow" data-icon="snow" title="Снегопад" aria-pressed="true"></button>
+      <button id="snow" data-icon="snow" title="Погода" popovertarget="weather"></button>
       <button id="quality" data-icon="quality" title="Качество графики" popovertarget="graphics"></button>
       <button id="full" data-icon="full" title="Полный экран"></button>
     </div>
   </header>
-  <section id="graphics" popover aria-labelledby="graphics-title">
+  <section id="weather" class="choices" popover aria-labelledby="weather-title">
+    <h2 id="weather-title">Погода:</h2>
+    <button data-preset="clear">Без осадков</button>
+    <button data-preset="snow" data-default>Снегопад</button>
+    <button data-preset="blizzard">Метель</button>
+  </section>
+  <section id="graphics" class="choices" popover aria-labelledby="graphics-title">
     <h2 id="graphics-title">Качество графики:</h2>
     <button data-preset="high">Высокое</button>
     <button data-preset="balanced">Сбалансированное</button>
