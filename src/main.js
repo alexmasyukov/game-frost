@@ -1,18 +1,15 @@
 import './style.css'
+import {shadowBaker} from './shadows.js'
 import {mechanism} from './machinery.js'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
-import {$,icon} from './ui.js'
+import {$,icon,qualityMenu} from './ui.js'
 import {prepareModels,random,texture} from './landscape.js'
 import {catalogue,district} from './district.js'
 
 const canvas=$('#world')
 const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.6))
-renderer.shadowMap.enabled=true
-renderer.shadowMap.type=T.PCFShadowMap
-renderer.shadowMap.autoUpdate=false
 renderer.toneMapping=T.ACESFilmicToneMapping
 renderer.toneMappingExposure=1.01
 
@@ -33,10 +30,9 @@ const sun=new T.DirectionalLight(0xafd9ef,2.14)
 sun.position.set(32,26,-21)
 sun.castShadow=true
 Object.assign(sun.shadow.camera,{left:-40,right:40,top:40,bottom:-40,near:.5,far:115})
-sun.shadow.mapSize.set(2048,2048)
 sun.shadow.normalBias=.036
 sun.shadow.bias=-.00018
-sun.shadow.radius=2
+const updateShadows=shadowBaker(renderer,scene,sun)
 const fire=new T.PointLight(0xff5829,32,12,1.7)
 fire.position.set(0,4.1,0)
 const rim=new T.PointLight(0x75cef6,1730,55,1.63)
@@ -45,7 +41,13 @@ scene.add(sun,sky,fire,rim)
 scene.background=new T.Color(0x435e75)
 scene.fog=new T.Fog(0x4c6d85,37,90)
 
-const flakes=Float32Array.from({length:13050},()=>80*random()-40)
+const presets={
+  high:    {pixelRatio:1.6,size:2048,hz:15,flakes:4350},
+  balanced:{pixelRatio:1.3,size:1536,hz:15,flakes:2800},
+  eco:     {pixelRatio:1,  size:1024,hz:10,flakes:1500}
+}
+
+const flakes=Float32Array.from({length:presets.high.flakes*3},()=>80*random()-40)
 const snowGeometry=new T.BufferGeometry()
 snowGeometry.setAttribute('position',new T.BufferAttribute(flakes,3))
 const snow=new T.Points(snowGeometry,new T.PointsMaterial({
@@ -66,8 +68,19 @@ snow.material.onBeforeCompile=shader=>{
 }
 scene.add(snow)
 
+let quality
 let dirty=true
 let activeUntil=0
+
+qualityMenu(name=>{
+  quality=presets[name]
+  renderer.setPixelRatio(Math.min(devicePixelRatio,quality.pixelRatio))
+  snowGeometry.setDrawRange(0,quality.flakes)
+  dirty=true
+})
+
+canvas.addEventListener('webglcontextrestored',()=>{dirty=true})
+
 controls.addEventListener('change',()=>{
   activeUntil=performance.now()+180
 })
@@ -103,7 +116,6 @@ function view(model) {
   fire.intensity=insideMine?15:32
   if(insideMine) fire.position.set(0,3.4,1.86)
   else fire.position.set(0,4.1,0)
-  renderer.shadowMap.needsUpdate=true
   const panel=$('aside')
   panel.hidden=!selected
   controls.reset()
@@ -147,7 +159,6 @@ function mode(map) {
   $('#town').setAttribute('aria-pressed',!map)
   $('#atlas').setAttribute('aria-pressed',map)
   view()
-  renderer.shadowMap.needsUpdate=true
 }
 
 function navigate(map) {
@@ -195,6 +206,7 @@ function step(dir) {
 $('#prev').onclick=()=>step(-1)
 $('#next').onclick=()=>step(1)
 window.onkeydown=e=>{
+  if($('#graphics').matches(':popover-open')) return
   if(e.key==='Escape')view()
   if(selected&&e.key==='ArrowRight')step(1)
   if(selected&&e.key==='ArrowLeft')step(-1)
@@ -239,7 +251,7 @@ window.onresize=()=>{
 window.onresize()
 window.onhashchange()
 $('#wait').hidden=true
-let last=0,time=0,nextShadow=0
+let last=0,time=0
 
 document.addEventListener('visibilitychange',()=>{
   last=0
@@ -275,10 +287,7 @@ renderer.setAnimationLoop(ms=>{
   scene.fog.far=d+(selected?22:isMap?92:58)
   if(!selected) current.animate(time,camera)
   else if(animateInspection) animateInspection(time)
-  if(animated&&ms>=nextShadow-1) {
-    renderer.shadowMap.needsUpdate=true
-    nextShadow=ms+1000/15
-  }
+  updateShadows(selected?inspection:current.group,ms,quality)
   if(snow.visible) snowfall.value+=dt
   renderer.render(scene,camera)
 })

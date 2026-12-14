@@ -22,9 +22,17 @@
     <div class="settings">
       <button id="sun" data-icon="sun" title="Сменить освещение"></button>
       <button id="snow" data-icon="snow" title="Снегопад" aria-pressed="true"></button>
+      <button id="quality" data-icon="quality" title="Качество графики" popovertarget="graphics"></button>
       <button id="full" data-icon="full" title="Полный экран"></button>
     </div>
   </header>
+  <section id="graphics" popover aria-labelledby="graphics-title">
+    <h2 id="graphics-title">Качество графики:</h2>
+    <button data-preset="high">Высокое</button>
+    <button data-preset="balanced">Сбалансированное</button>
+    <button data-preset="eco">Экономное</button>
+    <p>Меняются чёткость кадра, тени и густота снегопада. Геометрия моделей сохраняется.</p>
+  </section>
   <div id="wait">Загрузка поселения…</div>
   <aside hidden>
     <button id="close" data-icon="close" title="Вернуться к обзору"></button>
