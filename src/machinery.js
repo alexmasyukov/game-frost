@@ -1,12 +1,39 @@
 import {rig} from './walkers.js'
 
 export function mechanism(model,phase=0) {
+  function moving(name) {
+    const part=model.getObjectByName(name)
+    part.userData.moving=true
+    return part
+  }
+
   switch(model.name){
     case 'Walker':
       return rig(model)
+    case 'Foundry': {
+      const gear=moving('BullGear')
+      const pinion=moving('Pinion')
+      const axis=Math.atan2(pinion.position.y-gear.position.y,pinion.position.x-gear.position.x)
+
+      // A 20:12 gear train with half a tooth of offset at the contact point.
+      return time=>{
+        const turn=time*.49+phase
+        gear.rotation.z=axis+turn
+        pinion.rotation.z=axis+Math.PI/12-turn*20/12
+      }
+    }
+    case 'Hothouse': {
+      const intake=moving('Intake')
+      const outlet=moving('Outlet')
+
+      return time=>{
+        intake.rotation.y=phase+time*2.1
+        outlet.rotation.y=phase-time*1.63
+      }
+    }
     case 'Extractor': {
-      const wheel=model.getObjectByName('Flywheel')
-      const ram=model.getObjectByName('Ram')
+      const wheel=moving('Flywheel')
+      const ram=moving('Ram')
 
       return time=>{
         const rotation=time*2.35+phase
@@ -15,9 +42,11 @@ export function mechanism(model,phase=0) {
       }
     }
     case 'Mine': {
-      const cart=model.getObjectByName('CoalCart')
+      const cart=moving('CoalCart')
+      const fan=moving('DraftFan')
 
       return time=>{
+        fan.rotation.z=time*2.36
         cart.position.z=.97+2.5*Math.sin(time*.62)
       }
     }

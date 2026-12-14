@@ -74,7 +74,7 @@ controls.addEventListener('change',()=>{
 
 let current, atlas, selected, inspection, animateInspection
 const loader=new GLTFLoader()
-const library=await loader.loadAsync(import.meta.env.BASE_URL+'district.glb').then(prepareModels).catch(error=>{
+const library=await loader.loadAsync(import.meta.env.BASE_URL+'district.glb?v=2').then(prepareModels).catch(error=>{
   $('#wait').textContent='Не удалось загрузить модели. Обновите страницу.'
   throw error
 })

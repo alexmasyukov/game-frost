@@ -2,7 +2,6 @@ import * as T from 'three'
 
 // Layer zero is the normal camera. The sun sees static and moving casters separately.
 const fixed=1,moving=2
-const movingParts=new Set(['Flywheel','Ram','CoalCart'])
 
 function depthTarget(size) {
   const depthTexture=new T.DepthTexture(size,size,T.UnsignedIntType)
@@ -50,7 +49,7 @@ export function shadowBaker(renderer,scene,sun) {
     hasMotion=false
     root.traverse(mesh=>{
       if(!mesh.castShadow||!mesh.isMesh) return
-      const dynamic=mesh.parent.name==='Walker'||movingParts.has(mesh.name)
+      const dynamic=mesh.parent.name==='Walker'||mesh.userData.moving
       mesh.layers.enable(dynamic?moving:fixed)
       if(dynamic) hasMotion=true
     })

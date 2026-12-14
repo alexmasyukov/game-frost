@@ -49,6 +49,7 @@ chimneys = []
 
 def solid(points, polygons, mat):
     start = len(vertices)
+    assert all(0 <= i < len(points) for face in polygons for i in face), mat
     vertices.extend(points)
 
     for face in polygons:
@@ -233,14 +234,14 @@ def tube(points,r,m='copper'):
         reach = min((b-a).length*.42,(c-b).length*.42,2.52*r)
         p = b+(a-b).normalized()*reach
         q = b+(c-b).normalized()*reach
-        bends=4
+        bends=3 if r<.12 else 4
         for i in range(bends+1):
             t=i/bends
             path.append((1-t)**2*p+2*(1-t)*t*b+t*t*q)
 
     path.append(pts[-1])
     verts,quads=[],[]
-    sides=8
+    sides=6 if r<.12 else 8
     axis = (path[1]-path[0]).normalized().orthogonal().normalized()
     for i,p in enumerate(path):
         tangent = (path[min(i+1,len(path)-1)]-path[max(i-1,0)]).normalized()
@@ -251,7 +252,7 @@ def tube(points,r,m='copper'):
             if i:
                 k=(i-1)*sides+j
                 l=(i-1)*sides+(j+1)%sides
-                quads.append((k,l,l+10,k+10))
+                quads.append((k,l,l+sides,k+sides))
 
     solid(verts,quads,m)
     for a,b in zip(pts,pts[1:]):
@@ -280,12 +281,22 @@ def arch(x,y,z,rx,rz,d):
         return (x+(rx+offset)*cos(a),y+v,z+(rz+offset)*sin(a))
 
     steps=24
+    def rib(v,offset,r,m):
+        # Share each section across consecutive spans. Only the two ends need caps.
+        pts=[pt(pi*i/steps,v+r*sin(a),offset+r*cos(a))
+             for i in range(steps+1) for a in angles(5)]
+        quads=[(k+j,k+(j+1)%5,k+(j+1)%5+5,k+j+5)
+               for k in range(0,5*steps,5) for j in range(5)]
+        solid(pts,[tuple(reversed(range(5))),*quads,tuple(range(len(pts)-5,len(pts)))],m)
+
+    for v in (-d/2,d/2):
+        rib(v,0,.09,'brass')
+
     for i in range(steps):
         a,b=pi*i/steps,pi*(i+1)/steps
         for side in (-d/2,d/2):
             solid([pt(a,side),pt(b,side),(x,y+side,z)],
                   [(0,1,2) if side<0 else (0,2,1)],'rust')
-            pipe(pt(a,side),pt(b,side),.09,'brass',6)
 
         solid([pt(a,-d/2),pt(a,d/2),pt(b,d/2),pt(b,-d/2)],[(0,1,2,3)],'iron')
         if i%2==0:
@@ -309,9 +320,7 @@ def arch(x,y,z,rx,rz,d):
 
     solid(verts,faces,'ice')
     for j in range(1,6):
-        v=d*(j/6-.5)
-        for i in range(steps):
-            pipe(pt(pi*i/steps,v,.064),pt(pi*(i+1)/steps,v,.064),.043,'steel',6)
+        rib(d*(j/6-.5),.064,.043,'steel')
 
     for sign in (-1,1):
         for j in range(12):
@@ -351,6 +360,121 @@ def cladding(w,d,h):
 
         cap(0,sign*d/2,h+.005,w*.52,.235,.13)
     banks(w/2,d/2)
+
+
+def lathe(x,y,z,profile,mat,n=16,front=False):
+    """Turn a closed section around Z or the outward-facing axis (-Y)."""
+    points = []
+    for r,h in profile:
+        for a in angles(n):
+            points.append((x+r*cos(a),y-h,z+r*sin(a)) if front else radial(a,r,z+h,x,y))
+    faces=[]
+    for i in range(len(profile)):
+        j=(i+1)%len(profile)
+        for k in range(n):
+            l=(k+1)%n
+            faces.append((i*n+k,i*n+l,j*n+l,j*n+k))
+    solid(points,faces,mat)
+
+
+def wheel(x,y,z,r,teeth=None):
+    # Small shut-offs have a smooth red hand rim. Drives have a tapered web and teeth.
+    if teeth is None:
+        teeth=0 if r<.5 else 20
+    lip=.9 if teeth else 1
+    section=[(.78,-.075),(lip,-.075),(lip+.015,.042),(lip-.023,.095),(.78,.095)]
+    lathe(x,y,z,[(a*r,b*r) for a,b in section],'brass' if teeth else 'oxblood',
+          max(12,teeth),True)
+    for a in angles(teeth):
+        box((x+.956*r*cos(a),y,z+.956*r*sin(a)),(.169*r,.19*r,2.65*r/teeth),'steel',0,-a)
+    for a in angles(6 if teeth else 4):
+        box((x+.47*r*cos(a),y,z+.47*r*sin(a)),(.69*r,.112*r,.135*r),
+            'copper' if teeth else 'brass',0,-a)
+
+    pipe((x,y+max(.24,.15*r),z),(x,y-.15*r,z),.226*r,'iron',10)
+    pipe((x,y-.149*r,z),(x,y-.205*r,z),.159*r,'brass',6)
+    if teeth:
+        lathe(x,y,z,[(.74*r,0),(.8*r,0),(.8*r,.11*r),(.74*r,.11*r)],'copper',teeth,True)
+        for a in angles(6):
+            px,pz=x+.681*r*cos(a),z+.681*r*sin(a)
+            pipe((px,y-.05*r,pz),(px,y-.091*r,pz),.048*r,'rim',5)
+    elif r>.24:
+        pipe((x+.92*r,y,z),(x+.92*r,y-.19,z),r*.092,'wood',6)
+
+
+def fan(r,front=False):
+    # Eight pitched, swept vanes, each with a bright folded trailing edge.
+    for a in angles(8):
+        def point(u,v,w):
+            x=r*u*cos(a+v)
+            t=r*u*sin(a+v)
+            return (x,-w*r,t) if front else (x,t,w*r)
+        points=[point(*p) for p in [(.14,0,-.04),(.87,.26,-.066),(.93,.39,-.035),
+                                     (.9,.85,.087),(.48,.74,.08),(.15,.46,.034)]]
+        offset=Vector((0,.036*r,0) if front else (0,0,-.036*r))
+        points+=[Vector(p)+offset for p in points]
+        solid(points,[(0,1,2,3,4,5),(11,10,9,8,7,6),(0,6,7,1),
+                      (1,7,8,2),(2,8,9,3),(5,11,6,0)],'copper')
+        solid([points[i] for i in (3,9,10,4,11,5)],[(0,1,2,3),(3,2,4,5)],'brass')
+
+    if front:
+        pipe((0,.18,0),(0,-.14,0),r*.21,'steel',12)
+        pipe((0,-.14,0),(0,-.23,0),r*.163,'brass',8,r*.104)
+    else:
+        drum(-.18,.32,r*.21,'steel',n=12)
+        drum(.14,.09,r*.163,'brass',r*.104,n=8)
+
+
+def fan_housing(x,y,z,r,front=False):
+    def point(a,radius,h):
+        if front:
+            return (x+radius*r*cos(a),y-h*r,z+radius*r*sin(a))
+        return radial(a,radius*r,z+h*r,x,y)
+    def band(section,mat):
+        lathe(x,y,z,[(u*r,v*r) for u,v in section],mat,20,front)
+
+    pipe(point(0,0,-.59),point(0,0,-.11),r*1.07,'coal',20)
+    band([(1,-.42),(1.12,-.31),(1.08,.16),(.96,.16),(.96,-.4)],'patina')
+    band([(1.13,.088),(1.13,.163),(1.08,.202),(.98,.202),(.98,.088)],'brass')
+    band([(.224,.232),(.265,.232),(.265,.285),(.224,.285)],'brass')
+    band([(.62,.187),(.65,.187),(.65,.23),(.62,.23)],'steel')
+    for a in angles(10):
+        pipe(point(a,1.051,.19),point(a,1.051,.24),.039*r,'iron',5)
+    for a in angles(5):
+        pipe(point(a,.21,.27),point(a,1.02,.194),.025*r,'iron',5)
+
+
+def relief(x,y,z,h,r):
+    # Safety valve with an exposed stem and bell-shaped exhaust.
+    drum(z,h*.61,r,'copper',r*.78,x,y,10)
+    drum(z+h*.59,h*.39,r*.36,'rim',None,x,y,8)
+    for t in (.08,.54,.83):
+        drum(z+h*t,.073,r*1.23,'brass',None,x,y,10)
+    for a in angles(3):
+        pipe(radial(a,r*.96,z+h*.55,x,y),radial(a,r*.96,z+h*.87,x,y),.029,'iron',5)
+    lathe(x,y,z+h,[(.6*r,-.16),(1.54*r,.05),(1.55*r,.118),(1.21*r,.118),(.45*r,-.1)],'patina',12)
+    drum(z+h-.064,.024,r*.8,'coal',None,x,y,10)
+
+
+def receiver(x,y,z,r,h,mat):
+    # Welded pressure bottle with spun shoulders and clamping straps.
+    drum(z,h,r,mat,None,x,y,12)
+    drum(z+h,.52*r,r,mat,r*.78,x,y,12)
+    drum(z+h+.52*r,.31*r,r*.78,'brass',.29*r,x,y,12)
+    drum(z+h+.83*r,.21*r,.34*r,'iron',None,x,y,8)
+    for t in (.08,.78,.98):
+        drum(z+h*t,.082,1.066*r,'steel',None,x,y,12)
+
+
+def mechanism(name,components):
+    parent=bpy.data.objects.new(name,None)
+    scene.collection.objects.link(parent)
+    for key,location in components:
+        child=next(obj for obj in models if obj.data and obj.data.get('part')==key)
+        models.remove(child)
+        child.parent=parent
+        child.location=location
+    models.append(parent)
 
 
 def furnace():
@@ -440,6 +564,16 @@ def furnace():
     for s in (-1,1):
         tube([(s*1.08,-.48,9.69),(s*1.47,-.48,9.69),(s*1.47,-.48,11.49),(s*.86,-.48,11.49)],.124,'patina')
         tube([(s*1.74,-1.06,4.49),(s*2.25,-1.06,4.49),(s*2.25,-1.06,7.59),(s*1.29,-1.06,7.59)],.155)
+    # Four tall safety valves break the outline of the generator head.
+    for a in angles(4):
+        a+=pi/4
+        x,y,_=radial(a,1.57,0)
+        pipe(radial(a,1.01,9.67),radial(a,1.57,9.67),.196,'copper')
+        pipe(radial(a,1.01,11.32),radial(a,1.57,11.32),.074,'steel')
+        relief(x,y,9.52,2.32,.21)
+    lathe(0,0,12.38,[(1.29,-.25),(1.57,.06),(1.59,.19),(1.4,.19),(1.24,.03)],'rust',24)
+    for a in angles(24):
+        box(radial(a,1.51,12.61),(.18,.146,.33),'brass',a,-.26)
     finish('Furnace')
 
 
@@ -515,23 +649,7 @@ def gable(x, w, d, z, rise, mat):
     pipe((x,-d/2-.22,z+rise+.218/cos(a)),(x,d/2+.22,z+rise+.218/cos(a)),.092,'ice',10)
 
 
-def wheel(x,y,z,r):
-    def point(a, radius):
-        return (x+radius*cos(a),y,z+radius*sin(a))
-
-    teeth = 24
-    for a in angles(teeth):
-        pipe(point(a,r),point(a+tau/teeth,r),.068*r,'rust',6)
-        box(point(a,r*1.06),(.14*r,.18*r,.132*r),'steel',0,-a)
-
-    for a in angles(8):
-        pipe((x,y,z),point(a,r),.052*r,'brass',6)
-
-    pipe((x,y-.19,z),(x,y+.24,z),.18*r,'iron',12)
-    pipe((x,y-.23,z),(x,y-.18,z),.114*r,'brass',12)
-
-
-def service_wall(w,d,h,works):
+def service_wall(w,d,h):
     # Expansion joints, braced trusses and riveted boiler casings.
     for s in (-1,1):
         for i in range(5):
@@ -573,9 +691,6 @@ def service_wall(w,d,h,works):
     gauge(x,y-.457,2.04,.234)
     tube([(-w*.37,-d*.45,1.89),(-w*.56,-d*.45,1.89),(-w*.56,-d*.45,h+.85),
           (-w*.27,-d*.45,h+.85),(-w*.27,-d*.45,h-.24)],.129,'patina')
-    if works:
-        wheel(-w*.28,-d/2-.34,2.85,.937)
-        wheel(-w*.42,-d/2-.34,1.38,.49)
 
     for s in (-1,1):
         for i in range(2):
@@ -604,6 +719,75 @@ def hospital_cross(center, width, height, arm, depth, roof=False):
         faces.append((i,j,j+n,i+n))
 
     solid(points,faces,'oxblood')
+
+
+def lodge_heating():
+    # Side-mounted calorifier. Copper saddle straps follow the barrel, not the roof.
+    x,z=-1.58,4.19
+    def barrel(y1,y2,r,m,r2=None):
+        pipe((x,y1,z),(x,y2,z),r,m,14,r2)
+    barrel(-1.93,1.83,.46,'copper')
+    barrel(-2.18,-1.93,.29,'brass',.46)
+    barrel(1.83,2.04,.46,'patina',.24)
+    barrel(-2.23,-2.18,.17,'coal')
+    for y in (-1.87,-1.32,.04,1.32,1.67):
+        barrel(y,y+.108,.5,'steel')
+    for y in (-1.28,1.36):
+        box((x,y,3.73),(1.28,.19,.22),'iron',0,-.41)
+        tube([(x+.31,y,z),(x+.83,y,z+.41),(x+1.14,y,z+.41),(x+1.14,y,z-.21)],.088)
+    for dz in (-.14,.14):
+        pipe((x-.45,-1.82,z+dz),(x-.45,1.69,z+dz),.046,'brass')
+    tube([(x,-2.17,z),(x,-2.77,z),(x,-2.77,3.16)],.118,'patina')
+    # Hooded draught vent and a rain cap on the stove chimney.
+    drum(4.95,.21,.407,'patina',.108,1.2,1.365,10)
+    for a in angles(3):
+        pipe(radial(a,.217,4.55,1.2,1.365),radial(a,.217,4.98,1.2,1.365),.03,'rim')
+    for i in range(3):
+        y=-2.22+i*.49
+        drum(3.64,.57,.193,'iron',None,1.66,y,8)
+        drum(4.18,.13,.271,'brass',.18,1.66,y,8)
+
+
+def hospital_plant():
+    # Steriliser battery with a shared pressure header and glazed level tubes.
+    for i in range(3):
+        x,y=-1.81,-1.19+i*1.19
+        receiver(x,y,4.85,.473,1.22,'patina' if i!=1 else 'copper')
+        for t in (-1,1):
+            pipe((x+t*.35,y,4.46),(x+t*.35,y,5.46),.066,'iron')
+        pipe((x,y,6.5),(x,y,6.99),.085,'copper')
+        pipe((x-.48,y,5),(x-.48,y,5.82),.058,'frostglass')
+    tube([(-1.81,-1.67,5.95),(-1.81,-1.67,7),(-1.81,1.82,7),(-1.81,1.82,5.11)],.117)
+    gauge(-1.81,-1.69,5.68,.293)
+    for s in (-1,1):
+        tube([(s*.57,-.54,6.79),(s*1.29,-.54,6.79),(s*1.29,-.54,5.27)],.094,'brass')
+    for i in range(3):
+        relief(1.96,-1.88+.55*i,4.89,1.65-.28*i,.156)
+
+
+def foundry_plant():
+    # Exhaust header between the twin ridges. Expansion loops lead to each flue.
+    pipe((0,-2.27,5.18),(0,2.38,5.18),.577,'rust',16)
+    for y in (-2.29,-1.97,-.65,.71,2.04,2.31):
+        pipe((0,y,5.18),(0,y+.121,5.18),.629,'brass',16)
+    gauge(0,-2.41,5.18,.4)
+    for s in (-1,1):
+        tube([(0,1.12,5.18),(0,1.12,6.24),(s*1.23,1.12,6.24),(s*1.23,2.14,6.24)],.251)
+        tube([(s*1.19,-1.52,4.94),(s*1.19,-1.52,5.89),(s*2.93,-1.52,5.89),
+              (s*2.93,-1.52,3.78)],.197,'patina')
+        for y in (-.74,.04,.82):
+            relief(s*2.72,y,4.27,1.7-y*.43,.213)
+        z=9.18 if s>0 else 7.44
+        lathe(s*1.23,2.1952,z,[(.44,-.14),(.68,-.14),(.68,.02),(.44,.02)],'steel',16)
+        rail(z,.61,s*1.23,2.1952,8)
+    # Outboard gearbox rests on a riveted plate. The shafts meet the moving hubs.
+    for x,z,r in ((-1.86,2.74,1.06),(-2.78,1.38,.636)):
+        pipe((x,-3.41,z),(x,-3.68,z),r*.81,'coal',16)
+        pipe((x,-3.645,z),(x,-3.98,z),r*.19,'rim',10)
+    for x in (-2.82,-.93):
+        box((x,-3.64,2.04),(.16,.18,3.08),'iron')
+        for z in (.65,3.39):
+            pipe((x,-3.72,z),(x,-3.81,z),.081,'brass',6)
 
 
 def building(name, w, d, h, roof):
@@ -691,8 +875,21 @@ def building(name, w, d, h, roof):
     elif not works:
         porthole(0,y-.23,h+.65,.49)
 
-    service_wall(w,d,h,works)
-    finish(name)
+    service_wall(w,d,h)
+    if works:
+        foundry_plant()
+        finish('Smelter')
+        wheel(0,0,0,1.06,20)
+        finish('BullGear')
+        wheel(0,0,0,.636,12)
+        finish('Pinion')
+        mechanism(name,[('Smelter',(0,0,0)),('BullGear',(-1.86,-3.99,2.74)),('Pinion',(-2.78,-3.99,1.38))])
+    else:
+        if clinic:
+            hospital_plant()
+        else:
+            lodge_heating()
+        finish(name)
 
 
 furnace()
@@ -718,6 +915,14 @@ def tent():
 
     stack(.99,1.23,1.42,2.42,.145)
     banks(1.83,2.19)
+    # Compact iron stove, flue elbow, perforated draught grille.
+    drum(.08,.71,.29,'rust',.25,1.32,-2.33,9)
+    for h in (.18,.74):
+        drum(h,.08,.31,'steel',None,1.32,-2.33,9)
+    pipe((1.32,-2.51,.48),(1.32,-2.633,.48),.16,'iron',8)
+    for j in range(3):
+        box((1.32+(j-1)*.067,-2.642,.48),(.033,.024,.19),'fire')
+    tube([(1.32,-2.33,.77),(1.32,-2.33,1.56),(.86,-2.33,1.56),(.86,-1.87,1.56)],.09)
     finish('Tent')
 
 
@@ -762,6 +967,15 @@ def greenhouse():
     arch(0,-3.27,2.41,.91,.21,1.39)
     tube([(1,-2.96,.42),(1,-2.96,2.04),(1,-1.81,2.04)],.108,'patina')
     gauge(1,-3.11,1.41,.23)
+    # A heating manifold climbs the glass dome between the meridians.
+    for a in angles(6):
+        a+=pi/24
+        tube([radial(a,r,z) for r,z in [(3.39,.45),(3.39,1.86),(3.03,3.01),
+                                        (2.03,4.1),(.69,4.61)]],.096,'copper')
+    ring(4.61,.93,.141,'brass',n=16)
+    for i in range(3):
+        drum(4.92+i*.19,.104,.681,'patina',.523,n=12)
+    relief(0,0,5.21,.768,.216)
     finish('Garden')
 
 
@@ -860,8 +1074,24 @@ def water():
     frost_ring(0,0,7.48,1.87)
     frost_ring(0,0,4.47,2.32)
     banks(1.36,1.27)
-    gauge(0,-1.76,5.66,.38)
+    pipe((-.94,-1.27,5.66),(-.94,-1.74,5.66),.285,'steel',12)
+    gauge(-.94,-1.76,5.66,.38)
     tube([(1,0,.18),(1.96,0,.18),(1.96,0,6.26),(1.43,0,6.26)],.173,'patina')
+    # Level sight, safety hoops round the ladder and a swan-neck outlet.
+    for z in (4.69,7.08):
+        pipe((1.23,-1.11,z),(1.47,-1.53,z),.14,'brass')
+    for z,h,r,m in [(4.71,2.35,.122,'frostglass'),(4.83,1.07,.14,'patina')]:
+        drum(z,h,r,m,None,1.47,-1.53,10)
+    for i in range(7):
+        drum(4.77+i*.37,.051,.174,'steel',None,1.47,-1.53,10)
+        z=1.21+i*.89
+        for j in range(5):
+            pipe(radial(pi+j*pi/5,.47,z,0,-1.94),radial(pi+(j+1)*pi/5,.47,z,0,-1.94),.039,'copper',5)
+    for s in (-1,1):
+        pipe((s*.47,-1.94,1.21),(s*.47,-1.94,6.55),.037,'steel')
+    tube([(-.23,0,2.74),(-1.95,0,2.74),(-1.95,0,6.36),(-1.29,0,6.36)],.184)
+    tube([(0,0,8.69),(.98,0,8.69),(1.32,0,8.31),(1.32,0,7.55)],.139,'brass')
+    wheel(-1.95,-.22,3.21,.417)
     finish('Cistern')
 
 
@@ -1156,6 +1386,33 @@ def canteen():
     drum(2.58,.26,.15,'brass',.38,0,-4.32,10)
     for x in (-.15,0,.15):
         pipe((x,-4.33,2.93),(x-.04,-4.33,3.18),.031,'brass',5)
+    # Jacketed steam lines connect the outdoor soup kettles to a roof condenser.
+    for s in (-1,1):
+        x=s*1.99
+        tube([(x,-2.94,2.26),(x,-2.94,3.42),(x,-1.5,4.08),
+              (s*.84,-.54,4.38)],.155,'copper')
+        tube([(s*2.42,-2.91,1.33),(s*2.42,-2.91,3.21),(s*2.42,-.71,3.87),
+              (s*1.04,-.19,4.33)],.092,'patina')
+        for j in range(4):
+            drum(1.82+j*.284,.088,.207,'brass',None,x,-2.94,8)
+        for a in angles(10):
+            pipe(radial(a,.663,.55,x,-2.97),radial(a,.741,1.25,x,-2.97),.033,'steel',5)
+        wheel(s*2.42,-3.22,2.04,.306)
+        pipe((s*2.42,-2.94,2.04),(s*2.42,-3.23,2.04),.086,'brass')
+    for i in range(3):
+        ring(5.35+i*.22,.72-i*.092,.085,'copper',n=16)
+    for a in angles(6):
+        pipe(radial(a,1.21,4.88),radial(a,.49,5.88),.044,'brass')
+    # Louvered smoke hoods sit on opposite sides of the lantern.
+    for s in (-1,1):
+        drum(3.04,.81,.53,'copper',.428,s*2.38,0,12)
+        for i in range(3):
+            drum(3.85+i*.118,.082,.518,'patina',.413,s*2.38,0,12)
+        drum(4.18,.18,.554,'steel',.17,s*2.38,0,12)
+        for a in angles(8):
+            pipe(radial(a,.442,3.8,s*2.38,0),radial(a,.442,4.19,s*2.38,0),.029,'brass',5)
+    ring(3.25,3.13,.084,'patina',n=12)
+    ring(4.15,1.41,.066,'brass',n=12)
     finish('Canteen')
 
 
@@ -1196,9 +1453,31 @@ def glasshouse():
     box((0,0,4.69),(1.14,7.36,.14),'patina')
     box((0,-3.76,1.35),(1.65,.6,2.62),'wood')
     window_unit(0,-4.1,1.68,0,1.16,.83)
-    wheel(1.45,-3.74,1.13,.41)
+    wheel(1.45,-4.01,1.16,.41)
     banks(2.86,3.5)
-    finish('Hothouse')
+    # Pump valves, pressure line and the front glazing bars.
+    for s in (-1,1):
+        for i in range(3):
+            box((s*.92*(i+1),-3.59,1.72),(.075,.104,1.88),'steel')
+        tube([(s*2.71,-3.49,2.66),(s*2.71,-3.84,2.66),
+              (s*.96,-3.84,2.66),(s*.96,-3.84,.69)],.081,'patina')
+        pipe((s*.97,-3.84,1.16),(s*1.46,-3.84,1.16),.113,'brass')
+    gauge(-1.45,-3.87,1.16,.33)
+    # The two roof fans share a steam supply.
+    for s in (-1,1):
+        y=s*1.68
+        drum(3.86,.77,1.16,'steel',1.07,0,y,20)
+        fan_housing(0,y,4.93,1)
+        for t in (-1,1):
+            pipe((t*1.23,y+.72,3.76),(t*.79,y+.53,4.93),.104,'brass')
+        tube([(s*2.94,2.91,1.05),(s*2.94,2.91,2.97),
+              (s*1.24,2.91,4.11),(s*1.24,-2.96,4.11),(s*1.24,-2.96,3.43)],.103,'copper')
+    finish('GlassFrame')
+    fan(1)
+    finish('Intake')
+    fan(1)
+    finish('Outlet')
+    mechanism('Hothouse',[('GlassFrame',(0,0,0)),('Intake',(0,-1.68,4.93)),('Outlet',(0,1.68,4.93))])
 
 
 def coal_heap(x,y,z,r,count):
@@ -1208,17 +1487,6 @@ def coal_heap(x,y,z,r,count):
         p=radial(a,d,z+(r-d)*.49,x,y)
         width=r*rng.uniform(.19,.36)
         box(p,(width,width*.89,width*1.19),rng.choice(['coal','coal','iron']),a,rng.random())
-
-
-def mechanism(name,components):
-    parent=bpy.data.objects.new(name,None)
-    scene.collection.objects.link(parent)
-    for key,location in components:
-        child=next(obj for obj in models if obj.data and obj.data.get('part')==key)
-        models.remove(child)
-        child.parent=parent
-        child.location=location
-    models.append(parent)
 
 
 def extractor():
@@ -1251,6 +1519,13 @@ def extractor():
         drum(h,.14,.63,'brass',n=12)
     drum(6.75,.27,.56,'iron',.23,n=12)
     pipe((0,-1.61,4.47),(0,1.19,4.47),.17,'steel')
+    # Steam chest and twin relief whistles on the ram head.
+    for s in (-1,1):
+        tube([(s*.51,0,5.63),(s*1.08,0,5.63),(s*1.08,0,3.12),(s*1.83,0,3.12)],.14,'copper')
+        relief(s*.77,.29,6.75,1.26+s*.27,.211)
+        pipe((s*.97,-1.02,6.63),(s*.97,-1.02,7.09),.052,'steel')
+        pipe((s*.97,-1.02,7.09),(s*.97,.94,7.09),.048,'brass')
+        pipe((s*.97,.94,6.63),(s*.97,.94,7.09),.052,'steel')
     finish('PumpHouse')
 
     wheel(0,0,0,1.19)
@@ -1315,7 +1590,18 @@ def mine():
         box((0,2.68-j*.46,.104),(2.33,.24,.15),'oak')
     for s in (-1,1):
         box((s*.66,-.82,.213),(.104,7.69,.136),'rim')
+    # A forced-draught fan is bolted to the rock beside the pithead.
+    pipe((3.64,.25,3.65),(3.64,-1.57,3.65),1.19,'iron',20)
+    fan_housing(3.64,-1.85,3.65,1.02,True)
+    tube([(3.81,-1.51,2.39),(3.81,-1.51,1.24),(2.82,-1.51,1.24)],.163,'patina')
+    for s in (-1,1):
+        pipe((3.64+s*.8,-1.58,2.31),(3.64+s*.8,-1.76,3.45),.099,'steel')
+        x=-3.72+s*.431
+        receiver(x,-1.53,2.59,.348,1.39,'rust')
+        tube([(x,-1.53,4.24),(x,-1.53,4.77),(x,-.56,4.77)],.094)
     finish('Gallery')
+    fan(1.02,True)
+    finish('DraftFan')
 
     box((0,0,.55),(1.43,1.94,.21),'iron')
     for s in (-1,1):
@@ -1328,7 +1614,7 @@ def mine():
         coal_heap(0,s*.38,1.35,.62,23)
     finish('CoalCart')
 
-    mechanism('Mine',[('Gallery',(0,0,0)),('CoalCart',(0,-2.73,.28))])
+    mechanism('Mine',[('Gallery',(0,0,0)),('DraftFan',(3.64,-1.85,3.65)),('CoalCart',(0,-2.73,.28))])
 
 
 canteen()

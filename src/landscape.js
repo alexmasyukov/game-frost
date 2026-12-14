@@ -318,7 +318,7 @@ export function prepareModels(gltf) {
   }
 
   for(const group of gltf.scene.children) {
-    if(!['Walker','Mine','Extractor'].includes(group.name)) {
+    if(!['Walker','Mine','Extractor','Foundry','Hothouse'].includes(group.name)) {
       library[group.name]=prepareMesh(group)
       continue
     }
