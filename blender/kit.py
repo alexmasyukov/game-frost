@@ -595,16 +595,19 @@ def window_unit(x, y, z, a, width=.85, height=.87):
 
 
 def tent_deflection(wind,index,x,v):
-    # One continuous bow across the side, pinned at the end walls, ridge and hem.
+    # One bow between the end frames. The flexible ridge yields with both panels.
     t=abs(x)/2
-    if not .18<t<1 or abs(v)>=2.15:
+    if t>=1 or abs(v)>=2.15:
         return
-    weight=sin(pi*(t-.18)/.82)**1.6*(1-(v/2.15)**2)
-    # The flue is rigid. Blend the load out around its reinforced collar.
-    collar=min(1,max(0,(hypot(x-.99,v-1.23)-.23)/.62))
-    weight*=collar*collar*(3-2*collar)
-    sign=1 if x>0 else -1
-    wind[index]=(sign,Vector((-.41*sign,0,-.145))*weight)
+    span=1-(v/2.15)**2
+    collar=min(1,max(0,(hypot(x-.99,v-1.23)-.24)/.75))
+    span*=collar*collar*(3-2*collar)
+    bow=sin(pi*t)**1.5
+    for direction in (-1,1):
+        loaded=x*direction>0
+        shift=.46*(1-t)+(.66 if loaded else .35)*bow
+        drop=.29*(1-t)+(.21 if loaded else -.14)*bow
+        wind[direction][index]=Vector((-direction*shift,0,-drop))*span
 
 
 def tent_skin(sign,wind):
@@ -708,7 +711,22 @@ def gable(x, w, d, z, rise, mat, wind=None):
             y = rng.uniform(-d/2,d/2)
             pipe((x+s*(w/2+.14),y,z),(x+s*(w/2+.14),y,z-rng.uniform(.16,.51)),.051,'ice',5,.004)
 
-    pipe((x,-d/2-.22,z+rise+.218/cos(a)),(x,d/2+.22,z+rise+.218/cos(a)),.092,'ice',10)
+    height=z+rise+.218/cos(a)
+    if wind is None:
+        pipe((x,-d/2-.22,height),(x,d/2+.22,height),.092,'ice',10)
+    else:
+        # Sweep the icy cord in rings so its centre can sag with the fabric.
+        pts,quads=[],[]
+        for i in range(21):
+            y=(d+.44)*(i/20-.5)
+            for j,angle in enumerate(angles(5)):
+                tent_deflection(wind,len(vertices)+len(pts),0,y)
+                pts.append((.092*cos(angle),y,height-.092*sin(angle)))
+                if i:
+                    k=i*5+j
+                    nxt=i*5+(j+1)%5
+                    quads.append((k-5,nxt-5,nxt,k))
+        solid(pts,quads+[(4,3,2,1,0),tuple(range(100,105))],'ice')
 
 
 def service_wall(w,d,h):
@@ -962,12 +980,16 @@ building('Foundry',6.56,6.86,3.8,1.42)
 
 def tent():
     box((0,0,.15),(3.91,4.66,.45),'oak')
-    wind={}
+    wind={-1:{},1:{},0:{}}
     gable(0,3.62,4.3,.37,2.87,'cloth',wind)
 
     for s in (-1,1):
         for y in (-2.43,-1.3,0,1.3,2.43):
+            start=len(vertices)
             pipe((s*2.08,y,.12),(0,y,3.65),.036,'hemp')
+            for i in range(start,len(vertices)):
+                if vertices[i][2]>3:
+                    tent_deflection(wind,i,0,y)
             pipe((s*2.18,y,0),(s*2.03,y,.66),.074,'pine')
 
         box((0,s*2.19,1.28),(1.34,.09,1.84),'hemp')
@@ -987,7 +1009,10 @@ def tent():
                     py=s*(2.315+.055*sin(u*pi)+.06*u*t)
                     pz=2.23-1.82*t+.085*u*t
                     weight=(t**1.5)*u
-                    wind[len(vertices)+len(pts)]=(0,Vector((.095,s*.066,.036))*weight)
+                    index=len(vertices)+len(pts)
+                    for direction in (-1,1):
+                        wind[direction][index]=Vector((-.23*direction,s*.135,.07))*weight
+                    wind[0][index]=Vector((side*.19,s*.36,.215))*weight
                     pts.append((px,py,pz))
                     if j*k:
                         i=j*5+k
@@ -1010,22 +1035,23 @@ def tent():
     obj.shape_key_add(name='Basis')
     # A gust presses the windward side inward and carries the far side with it.
     scene.frame_end=192
-    for direction,name in [(-1,'PressLeft'),(1,'PressRight')]:
+    for direction,name in [(-1,'PressLeft'),(1,'PressRight'),(0,'Flap')]:
         key=obj.shape_key_add(name=name,from_mix=False)
-        for index,(side,offset) in wind.items():
-            if side==0:
-                offset=Vector((-direction*offset.x,offset.y,offset.z))
-            elif side!=direction:
-                offset=offset*-.54
+        for index,offset in wind[direction].items():
             key.data[index].co+=offset
         key.value=0
-        if direction==1:
-            # Fast load, short hold, slower release. Preview three gusts in eight seconds.
-            for frame,value in [(1,0),(20,.68),(27,.68),(58,0),(67,0),
-                                (84,.87),(90,.87),(120,0),(129,0),
-                                (149,.61),(156,.61),(187,0),(193,0)]:
-                key.value=value
-                key.keyframe_insert(data_path='value',frame=frame)
+        if direction==-1:
+            continue
+        # Repeated impacts and a faster snap at the loose edge of the entrance.
+        beats=([(0,0),(4,1),(7,.79),(9,.96),(14,.16),(18,.78),(21,.61),(28,0)]
+               if direction else [(0,0),(3,.34),(6,1),(10,.09),(13,.62),(16,.12),
+                                  (20,.89),(24,.04),(27,.43),(31,0)])
+        for i,strength in enumerate((1,.71,.94,.83,1,.68)):
+            for frame,value in beats:
+                key.value=value*strength
+                key.keyframe_insert(data_path='value',frame=1+32*i+frame)
+        key.value=0
+        key.keyframe_insert(data_path='value',frame=193)
     scene.frame_set(1)
 
 
