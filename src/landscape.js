@@ -81,7 +81,9 @@ export function ground(isMap, footprints) {
     const hills=isMap?0:elevation(x,z)
     let y=-.048+(n-.45)*.22+(dirt-.53)*.095+hills
     y+=isMap?0:.17*(1-path)*noise(x*.37,z*.37)-path*.057
-    let shade=(.74+n*.23+random()*.08)*(1-path*(.4+dirt*.42))
+    let shade=(.64+n*.31+random()*.12)*(1-path*(.4+dirt*.42))
+
+    if(!isMap) shade*=.47+.53*clamp((r-3+n*3)/9)
 
     for(const [px,pz,radius] of footprints) {
       const d2=(px-x)**2+(pz-z)**2
@@ -113,22 +115,34 @@ export function ground(isMap, footprints) {
 }
 
 export function cliffs() {
-  const count=1100
-  const rock=new T.IcosahedronGeometry(1,1)
+  const count=780
+  const rock=new T.IcosahedronGeometry(1,4)
   const positions=rock.attributes.position
   const colors=[]
 
   for(let i=0;i<positions.count;i++) {
     const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i)
-    const scale=.84+noise(x*5+z,y*3)*.44
+    const scale=.63+noise(x*5+z,y*3)*.55+noise(x*15,y*12+z)*.21
     positions.setXYZ(i,x*scale+.21*y,y*scale,z*scale)
-    const c=y>.49?.83:y>.35?.43:.047+noise(x*4,y*5)*.062
+    const c=y+noise(x*7,z*9)*.61>.92?.83:.037+noise(x*4,y*5)*.14
     colors.push(c*.71,c*.85,c)
   }
 
   rock.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   rock.computeVertexNormals()
-  const mesh=new T.InstancedMesh(rock,new T.MeshStandardMaterial({vertexColors:true}),count)
+  const stone=new T.MeshStandardMaterial({vertexColors:true})
+  stone.onBeforeCompile=shader=>{
+    shader.uniforms.grain={value:grain}
+    shader.vertexShader='varying vec3 rockFace;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\nrockFace=(instanceMatrix*vec4(position,1.)).xyz;')
+    shader.fragmentShader='uniform sampler2D grain; varying vec3 rockFace;\n'+shader.fragmentShader.replace(
+      '#include <color_fragment>',`#include <color_fragment>
+      vec2 slope=vec2(rockFace.x+.63*rockFace.z,rockFace.y+.27*rockFace.x);
+      float gravel=texture2D(grain,slope*.26).r;
+      float strata=texture2D(grain,slope*vec2(.034,.24)).r;
+      diffuseColor.rgb*=clamp((gravel+strata-1.)*1.4,.16,1.23);`)
+  }
+  const mesh=new T.InstancedMesh(rock,stone,count)
   const obj=new T.Object3D()
 
   for(let i=0;i<count;i++) {
@@ -161,7 +175,7 @@ export function prepareModels(gltf) {
       float mottling=texture2D(grain,uvNoise*.34).r;
       float dirt=texture2D(grain,uvNoise*.072).r;
       float graininess=clamp((mottling-.65)*2.+dirt*.87,.16,1.44);
-      totalEmissiveRadiance=surface.x*diffuseColor.rgb*graininess;
+      totalEmissiveRadiance=surface.x*diffuseColor.rgb*vec3(1.,.61,.36)*graininess + surface.y*diffuseColor.rgb*.34;
       diffuseColor.rgb*=graininess*mix(.32,1.,smoothstep(0.,1.23,localPos.y));`
     ).replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
       metalnessFactor=surface.y;
@@ -173,14 +187,14 @@ export function prepareModels(gltf) {
     group.traverse(mesh=>{
       if(!mesh.isMesh) return
       const {position,normal}=mesh.geometry.attributes
-      const {color,metalness,emissiveIntensity,name}=mesh.material
+      const {color,metalness,name}=mesh.material
       const offset=positions.length/3
-      const intensity=({fire:4.3,heat:4,lamp:2.25})[name] || 0
+      const intensity=({fire:2.32,heat:1.67,lamp:1.26})[name] || 0
       for(let i=0;i<position.count;i++){
         positions.push(position.getX(i),position.getY(i),position.getZ(i))
         normals.push(normal.getX(i),normal.getY(i),normal.getZ(i))
         colors.push(color.r,color.g,color.b)
-        finish.push(intensity*emissiveIntensity,metalness)
+        finish.push(intensity,metalness)
       }
       for(const index of mesh.geometry.index.array) indices.push(index+offset)
     })

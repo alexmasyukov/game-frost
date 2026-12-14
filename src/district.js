@@ -138,15 +138,37 @@ export function district(library,isMap,portrait) {
     group.add(new T.LineSegments(cable,new T.LineBasicMaterial({color:0x201e20})))
   }
 
-  group.add(ground(isMap,footprints))
+  const terrain=ground(isMap,footprints)
+  group.add(terrain)
+
+  function dispose(){
+    terrain.geometry.dispose()
+    terrain.material.map.dispose()
+    terrain.material.dispose()
+    for(const sprite of group.children) {
+      if(sprite.isSprite) sprite.material.dispose()
+    }
+  }
 
   const steam=[]
+  const haze=[]
+  if(!isMap){
+    for(let j=0;j<46;j++){
+      const mist=new T.Sprite(new T.SpriteMaterial({
+        map:smog,color:0xd2e5f7,transparent:true,depthWrite:false,opacity:.14
+      }))
+      mist.position.copy(polar(17+random()*14,j*2.4,random()*4))
+      mist.scale.set(9+random()*15,2.2+random()*3,1)
+      haze.push([mist,mist.position.x])
+      group.add(mist)
+    }
+  }
   for(const [origin,width,drift] of plumes) {
     const count=width>2?22:9
     for(let j=0;j<count;j++) {
       const puff=new T.Sprite(new T.SpriteMaterial({
         map:smog,transparent:true,depthWrite:false,rotation:random()*tau,
-        color:width>1.25?0x424754:0xc7d4d9
+        color:width>1.25?0x30343a:0xc7d4d9
       }))
       group.add(puff)
       steam.push([puff,origin,width,drift,(j+random())/count,random()-.5])
@@ -154,13 +176,16 @@ export function district(library,isMap,portrait) {
   }
 
   function animate(time) {
+    for(const [mist,x] of haze) {
+      mist.position.x=x+Math.sin(mist.id+time*.18)*4
+    }
     for(const [p,origin,w,h,off,sway] of steam) {
       const t=(off+time*(.45/(w+.74)))%1
       p.position.copy(origin)
       p.position.y+=h*(t*.8+Math.sin(t*1.68)*.39)
       p.position.x+=h*t*(t+.12)+sway*t*w*.7
       p.position.z+=Math.cos(8*t+off*6)*w*.24*t
-      p.material.opacity=(1-t)**1.4*(w>1.25?.49:.27)
+      p.material.opacity=(1-t)**1.4*(w>1.25?.63:.33)
       p.material.rotation=off*21+t
       p.scale.setScalar(w*(.63+t*2.54))
     }
@@ -170,7 +195,7 @@ export function district(library,isMap,portrait) {
     }
   }
 
-  return {group,models,animate}
+  return {group,models,animate,dispose}
 }
 
 function infrastructure(group) {
@@ -201,9 +226,9 @@ function infrastructure(group) {
       p.x-=1.23*Math.cos(a)
       p.z+=1.23*Math.sin(a)
       const d=i%5===0?.33:.232
-      put(p,a,d,d,.273,i%5===0?0x453f3c:0x804632)
+      put(p,a,d,d,.273,i%5===0?0x453f3c:0x573b2d)
       const track=polar(r,a,.018)
-      put(track,a,1.33,.06,.18,0x766350)
+      put(track,a,1.33,.06,.18,0x54483d)
     }
   }
 
