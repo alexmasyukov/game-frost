@@ -10,12 +10,14 @@ export function mechanism(model,phase=0) {
 
   switch(model.name){
     case 'Tent': {
-      const {PressLeft,PressRight,Flap}=model.morphTargetDictionary
+      const {PressLeft,PressRight,Flap,WaveCos,WaveSin}=model.morphTargetDictionary
       const {x,z}=model.position
       const yaw=model.rotation.y
       // Project the prevailing wind onto the tent's local cross-section.
       const across=Math.cos(yaw)-.24*Math.sin(yaw)
+      const along=Math.sin(yaw)+.24*Math.cos(yaw)
       const side=across>0?PressLeft:PressRight
+      const travel=along>0?-2*Math.PI:2*Math.PI
       model.userData.moving=true
       const weights=model.morphTargetInfluences
       weights.fill(0)
@@ -25,17 +27,23 @@ export function mechanism(model,phase=0) {
       return (time,gust=0)=>{
         const t=time-delay
         const storm=gust>0
-        const cycle=MathUtils.euclideanModulo(t/(storm?1.32:2.16)+.055*Math.sin(t*1.83),1)
-        // One pressure pulse across the whole canopy, then a shorter second hit.
-        const hit=MathUtils.smoothstep(cycle,0,.13)*(1-MathUtils.smoothstep(cycle,.24,.46))
-        const echo=MathUtils.smoothstep(cycle,.45,.55)*(1-MathUtils.smoothstep(cycle,.6,.91))
-        const impact=hit+(.64+.16*Math.sin(t*2.4))*echo
-        const snap=.61*Math.sin(18*t)+.39*Math.sin(27*t+delay)
-        const strength=exposure*(storm ? .82+.18*gust : .43)
-        weights[side]=strength*MathUtils.clamp(.14+.86*impact+.17*snap,0,1)
-        // The loose door corners keep fluttering even as the roof springs back.
-        const flick=.5+.31*Math.sin(22*t-1.2)+.19*Math.sin(33*t+delay)
-        weights[Flap]=strength*flick*(.65+.35*impact)
+        // Leave the fabric at rest between isolated gusts.
+        const cycle=MathUtils.euclideanModulo(t+.24*Math.sin(.87*t),storm ? 4.2 : 6.6)
+        const u=cycle/(storm ? 1.7 : 2.1)
+        if(u>=1) {
+          weights.fill(0)
+          return
+        }
+
+        const strength=exposure*(storm ? .82+.18*gust : .46)
+        const load=MathUtils.smoothstep(u,0,.22)*(1-MathUtils.smoothstep(u,.39,.94))
+        weights[side]=strength*load
+        // Slide a single diagonal crest through the canvas as the pressure eases.
+        const progress=MathUtils.smoothstep(u,.09,1)
+        const wave=(across>0?1:-1)*strength*Math.sin(Math.PI*progress)
+        weights[WaveCos]=wave*Math.cos(travel*progress)
+        weights[WaveSin]=wave*Math.sin(travel*progress)
+        weights[Flap]=strength*Math.sin(Math.PI*u)*(.5+.31*Math.sin(17*u)+.19*Math.sin(26*u))
       }
     }
     case 'Walker': {

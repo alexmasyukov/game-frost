@@ -595,19 +595,20 @@ def window_unit(x, y, z, a, width=.85, height=.87):
 
 
 def tent_deflection(wind,index,x,v):
-    # One bow between the end frames. The flexible ridge yields with both panels.
+    # Pin the ridge, hem, end frames and chimney collar. Only move sideways.
     t=abs(x)/2
-    if t>=1 or abs(v)>=2.15:
+    if not .18<t<1 or abs(v)>=2.15:
         return
-    span=1-(v/2.15)**2
     collar=min(1,max(0,(hypot(x-.99,v-1.23)-.24)/.75))
-    span*=collar*collar*(3-2*collar)
-    bow=sin(pi*t)**1.5
-    for direction in (-1,1):
-        loaded=x*direction>0
-        shift=.46*(1-t)+(.66 if loaded else .35)*bow
-        drop=.29*(1-t)+(.21 if loaded else -.14)*bow
-        wind[direction][index]=Vector((-direction*shift,0,-drop))*span
+    weight=sin(pi*(t-.18)/.82)**1.5*(1-(v/2.15)**2)
+    weight*=collar*collar*(3-2*collar)
+    lateral=Vector((weight,0,0))
+    wind['PressLeft'][index]=lateral*(.78 if x<0 else .43)
+    wind['PressRight'][index]=lateral*(-.78 if x>0 else -.43)
+    # Mixing these two shapes shifts a single broad crest along the panel.
+    angle=tau*(.26*v+.53*t)
+    wind['WaveCos'][index]=lateral*(.22*cos(angle))
+    wind['WaveSin'][index]=lateral*(.22*sin(angle))
 
 
 def tent_skin(sign,wind):
@@ -684,10 +685,12 @@ def gable(x, w, d, z, rise, mat, wind=None):
                 taper = min(1,i*.62,(rows-i)*.62)
                 thickness = .171+taper*(1-t*t)**.57*(.104+.011*sin(v*2.3)+.009*cos(v*6+t*4))
                 px=x+s*run*cos(a)
+                pz=z+rise-run*sin(a)+thickness/cos(a)
                 if wind is not None:
-                    # The lower lip of the drift rides on the moving fabric.
-                    tent_deflection(wind,len(vertices)+len(verts),px,v)
-                verts.append((px,v,z+rise-run*sin(a)+thickness/cos(a)))
+                    # Follow the cloth at the same height, preserving the snow thickness.
+                    cloth_x=s*2*max(0,3.555-pz)/3.185
+                    tent_deflection(wind,len(vertices)+len(verts),cloth_x,v)
+                verts.append((px,v,pz))
                 if i*j:
                     k = i*(cols+1)+j
                     face = (k-cols-2,k-cols-1,k,k-1)
@@ -711,22 +714,7 @@ def gable(x, w, d, z, rise, mat, wind=None):
             y = rng.uniform(-d/2,d/2)
             pipe((x+s*(w/2+.14),y,z),(x+s*(w/2+.14),y,z-rng.uniform(.16,.51)),.051,'ice',5,.004)
 
-    height=z+rise+.218/cos(a)
-    if wind is None:
-        pipe((x,-d/2-.22,height),(x,d/2+.22,height),.092,'ice',10)
-    else:
-        # Sweep the icy cord in rings so its centre can sag with the fabric.
-        pts,quads=[],[]
-        for i in range(21):
-            y=(d+.44)*(i/20-.5)
-            for j,angle in enumerate(angles(5)):
-                tent_deflection(wind,len(vertices)+len(pts),0,y)
-                pts.append((.092*cos(angle),y,height-.092*sin(angle)))
-                if i:
-                    k=i*5+j
-                    nxt=i*5+(j+1)%5
-                    quads.append((k-5,nxt-5,nxt,k))
-        solid(pts,quads+[(4,3,2,1,0),tuple(range(100,105))],'ice')
+    pipe((x,-d/2-.22,z+rise+.218/cos(a)),(x,d/2+.22,z+rise+.218/cos(a)),.092,'ice',10)
 
 
 def service_wall(w,d,h):
@@ -980,16 +968,12 @@ building('Foundry',6.56,6.86,3.8,1.42)
 
 def tent():
     box((0,0,.15),(3.91,4.66,.45),'oak')
-    wind={-1:{},1:{},0:{}}
+    wind={name:{} for name in ('PressLeft','PressRight','Flap','WaveCos','WaveSin')}
     gable(0,3.62,4.3,.37,2.87,'cloth',wind)
 
     for s in (-1,1):
         for y in (-2.43,-1.3,0,1.3,2.43):
-            start=len(vertices)
             pipe((s*2.08,y,.12),(0,y,3.65),.036,'hemp')
-            for i in range(start,len(vertices)):
-                if vertices[i][2]>3:
-                    tent_deflection(wind,i,0,y)
             pipe((s*2.18,y,0),(s*2.03,y,.66),.074,'pine')
 
         box((0,s*2.19,1.28),(1.34,.09,1.84),'hemp')
@@ -1010,9 +994,9 @@ def tent():
                     pz=2.23-1.82*t+.085*u*t
                     weight=(t**1.5)*u
                     index=len(vertices)+len(pts)
-                    for direction in (-1,1):
-                        wind[direction][index]=Vector((-.23*direction,s*.135,.07))*weight
-                    wind[0][index]=Vector((side*.19,s*.36,.215))*weight
+                    wind['PressLeft'][index]=Vector((.23,s*.135,.07))*weight
+                    wind['PressRight'][index]=Vector((-.23,s*.135,.07))*weight
+                    wind['Flap'][index]=Vector((side*.19,s*.36,.215))*weight
                     pts.append((px,py,pz))
                     if j*k:
                         i=j*5+k
@@ -1035,21 +1019,26 @@ def tent():
     obj.shape_key_add(name='Basis')
     # A gust presses the windward side inward and carries the far side with it.
     scene.frame_end=192
-    for direction,name in [(-1,'PressLeft'),(1,'PressRight'),(0,'Flap')]:
+    for name,offsets in wind.items():
         key=obj.shape_key_add(name=name,from_mix=False)
-        for index,offset in wind[direction].items():
+        for index,offset in offsets.items():
             key.data[index].co+=offset
         key.value=0
-        if direction==-1:
+        if name=='PressLeft':
             continue
-        # Repeated impacts and a faster snap at the loose edge of the entrance.
-        beats=([(0,0),(4,1),(7,.79),(9,.96),(14,.16),(18,.78),(21,.61),(28,0)]
-               if direction else [(0,0),(3,.34),(6,1),(10,.09),(13,.62),(16,.12),
-                                  (20,.89),(24,.04),(27,.43),(31,0)])
-        for i,strength in enumerate((1,.71,.94,.83,1,.68)):
+        if name=='PressRight':
+            beats=[(0,0),(9,1),(16,.95),(37,0)]
+        elif name=='Flap':
+            beats=[(0,0),(7,.28),(10,.86),(15,.18),(21,.75),(27,.14),(32,.38),(40,0)]
+        else:
+            key.slider_min=-1
+            component=cos if name=='WaveCos' else sin
+            beats=[(4+i*2,sin(pi*i/18)**2*component(-tau*i/18)) for i in range(19)]
+
+        for start,strength in [(1,1),(102,.76)]:
             for frame,value in beats:
                 key.value=value*strength
-                key.keyframe_insert(data_path='value',frame=1+32*i+frame)
+                key.keyframe_insert(data_path='value',frame=start+frame)
         key.value=0
         key.keyframe_insert(data_path='value',frame=193)
     scene.frame_set(1)
