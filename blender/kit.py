@@ -14,6 +14,7 @@ window = bpy.context.window
 window.scene = scene
 
 palette = {
+    "needles":"172e32", "spruce":"293f42", "patina":"386663", "brick":"672b22",
     "coal": "12141a", "iron": "27292b", "steel": "494a49", "rim": "777975",
     "brass": "a97c49", "copper": "81482b", "rust": "50332a", "oxblood": "782d21",
     "wood": "49382d", "pine": "795d44", "oak": "302724", "cloth": "938372",
@@ -36,23 +37,6 @@ for key, hex_color in palette.items():
     if key in ('lamp', 'fire', 'heat'):
         node.inputs['Emission Color'].default_value = rgb
         node.inputs['Emission Strength'].default_value = 1.9
-
-    # Procedural pitting stays editable in Blender. The GLB viewer shades it in world units.
-    if key not in ('lamp','fire','heat'):
-        tree = mat.node_tree
-        coords = tree.nodes.new('ShaderNodeTexCoord')
-        noise = tree.nodes.new('ShaderNodeTexNoise')
-        bump = tree.nodes.new('ShaderNodeBump')
-        coords.location = (-900,-200)
-        noise.location = (-670,-200)
-        bump.location = (-370,-240)
-        noise.inputs['Scale'].default_value = 16 if metal else 9
-        noise.inputs['Detail'].default_value = 5
-        bump.inputs['Strength'].default_value = .37
-        bump.inputs['Distance'].default_value = .025
-        tree.links.new(coords.outputs['Object'], noise.inputs['Vector'])
-        tree.links.new(noise.outputs['Fac'], bump.inputs['Height'])
-        tree.links.new(bump.outputs['Normal'], node.inputs['Normal'])
 
     materials[key] = mat
 
@@ -82,7 +66,7 @@ def finish(name):
     obj = bpy.data.objects.new(name, mesh)
     scene.collection.objects.link(obj)
     idx = len(models)
-    obj.location = ((idx % 4 - 1.5) * 11, (1 - idx // 4) * 12, 0)
+    obj.location = ((idx % 4 - 1.5) * 12, (1.5 - idx // 4) * 13, 0)
     models.append(obj)
     vertices.clear()
     faces.clear()
@@ -498,7 +482,7 @@ def show_models():
         from mathutils import Euler
         space.region_3d.view_rotation = Euler((radians(52), 0, radians(12))).to_quaternion()
         space.region_3d.view_location = (0, 4 if len(models)<9 else 0, 4)
-        space.region_3d.view_distance = 55
+        space.region_3d.view_distance = 66
         space.region_3d.view_perspective = 'ORTHO'
 
 
@@ -660,6 +644,50 @@ suspension()
 water()
 crane()
 props()
+
+
+def winter_tree(name, height, floors, radius):
+    # Split tiers into drooping, irregular whorls with snow on the top planes.
+    drum(-.44,height+.44,.185,'oak',.034,n=7)
+    for i in range(17):
+        a = i*2.4
+        z = .7+i*height*.05
+        length = (1-i*.028)*rng.uniform(.74,1.42)
+        tip = radial(a,length,z+length*.25)
+        elbow = radial(a,length*.67,z-.11)
+        pipe((0,0,z),elbow,.065,'wood',5,.042)
+        pipe(elbow,tip,.042,'wood',5,.009)
+        pipe(elbow,radial(a+.32,length*.9,z+.35),.034,'oak',5,.008)
+        if i%3!=0:
+            pipe((0,0,z+.052),radial(a,length*.67,z-.074),.044,'ice',4,.023)
+
+    for i in range(floors):
+        t = i/floors
+        z = height*(1-(1-t)*(.83 if name=='Spruce' else .59))
+        width = radius*(1-t*.73)*rng.uniform(.86,1.06)
+        sides = 16 if i<floors-2 else 12
+        offset = rng.random()*tau
+        lower, upper = [], []
+        top = min(height+.27,z+height*(.29 if name=='Spruce' else .25))
+        for j,a in enumerate(angles(sides)):
+            reach = width*rng.uniform(.83,1.14)*(.65 if j%2 else 1)
+            tip = z+(.13 if j%2 else -.18)+rng.uniform(-.15,.14)
+            lower.append(radial(a+offset,reach,tip))
+            upper.append(radial(a+offset,reach*rng.uniform(.82,.98),tip+.16+.19*rng.random()))
+
+        for j in range(sides):
+            k=(j+1)%sides
+            solid([lower[j],lower[k],upper[k],upper[j],(0,0,z+.05)],
+                  [(0,1,2,3),(0,4,1)],'needles' if j%3 else 'spruce')
+            solid([upper[j],upper[k],(.04,0,top)],[(0,1,2)],
+                  'snow' if rng.random()<.79 else 'ice')
+
+    finish(name)
+
+
+winter_tree('Spruce',6.6,8,1.54)
+winter_tree('Pine',7.5,5,1.86)
+winter_tree('Snag',4.8,0,0)
 show_models()
 
 if bpy.app.background:

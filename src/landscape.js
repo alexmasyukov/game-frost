@@ -16,7 +16,7 @@ function noise(x,y) {
 }
 
 export function texture(kind) {
-  const size=kind==='grain'?512:128
+  const size=128
   const bytes=new Uint8Array(size*size*4)
 
   for (let i=0;i<bytes.length;i+=4) {
@@ -30,8 +30,6 @@ export function texture(kind) {
       l=.52+n*.6
     } else if(kind==='glow') {
       alpha=clamp(1-d)**3*.53+clamp(1-d*3)**3*.47
-    } else if(kind==='grain') {
-      l=.19+random()*.28+noise(x*132,y*132)*.25+noise(x*41,y*41)*.24+noise(x*12,y*12)*.28
     } else {
       alpha=clamp((1-d)*2)
     }
@@ -49,7 +47,47 @@ export function texture(kind) {
   return t
 }
 
-const grain=texture('grain')
+export function fieldHeight(x,z) {
+  const field=T.MathUtils.smoothstep(Math.hypot(x,z),27.5,35)
+  return field*elevation(x,z)
+}
+
+// A broken tree line keeps the snowfields open along the main paths.
+export function forest(library) {
+  const trees={Spruce:[],Pine:[],Snag:[]}
+  const patch=new T.Group()
+  const transform=new T.Object3D()
+
+  for(let i=-33;i<=33;i++) {
+    for(let j=-33;j<=33;j++) {
+      const x=(i+random()*.84)*2.58, z=(j+random()*.84)*2.58
+      const r=Math.hypot(x,z)
+      if(r<30.6||r>85) continue
+      const grove=noise(x*.059+4,z*.059+2)
+      const density=clamp((grove-.38)*2.26)*T.MathUtils.smoothstep(r,30,37)
+      if(random()>density||Math.abs(x)<4.2) continue
+
+      const type=random()<.12?'Snag':random()<.67?'Spruce':'Pine'
+      const scale=.54+random()*.62
+      transform.position.set(x,fieldHeight(x,z)-.12,z)
+      transform.rotation.set(random()*.13-.065,random()*Math.PI*2,random()*.11-.055)
+      transform.scale.set(scale,scale*(.85+random()*.32),scale)
+      transform.updateMatrix()
+      trees[type].push(transform.matrix.clone())
+    }
+  }
+
+  for(const [name,matrices] of Object.entries(trees)) {
+    const {geometry,material}=library[name]
+    const batch=new T.InstancedMesh(geometry,material,matrices.length)
+    matrices.forEach((m,i)=>batch.setMatrixAt(i,m))
+    batch.name=name
+    batch.castShadow=batch.receiveShadow=true
+    patch.add(batch)
+  }
+
+  return patch
+}
 
 // Match the packed snow to the radial boiler mains and tram tracks.
 function road(x,z,r) {
@@ -100,14 +138,13 @@ export function ground(isMap, footprints) {
     const packed=-.048+(n-.45)*.22+(dirt-.53)*.095
     const drifts=isMap?0:.17*(1-path)*noise(x*.37,z*.37)-path*.057
     const y=mix(packed+drifts,field>0?elevation(x,z):0,field)
-    let shade=(.64+n*.31+random()*.12)*(1-path*(.4+dirt*.42))
+    let shade=(.64+n*.14+random()*.04)*(1-path*(.4+dirt*.42))
 
     if(!isMap) {
       shade*=.47+.53*clamp((r-3+n*3)/9)
-      shade=mix(shade,.87+.084*noise(x*.077,z*.077),field)
+      shade=mix(shade,.69+.07*noise(x*.077,z*.077),field)
     }
 
-    geo.attributes.uv.setXY(i,x/size+.5,.5-z/size)
     for(const [px,pz,radius] of footprints) {
       const d2=(px-x)**2+(pz-z)**2
       if(d2<radius*radius*3) shade*=.23+.77*clamp((d2/radius**2-.36)*.64)
@@ -134,19 +171,7 @@ export function ground(isMap, footprints) {
   }
 
   geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-  const tex=grain.clone()
-  tex.repeat.set(17,17)
-  tex.needsUpdate=true
-  const mat=new T.MeshStandardMaterial({vertexColors:true,map:tex,bumpMap:tex,bumpScale:isMap?.095:.046,roughness:.93})
-  if(!isMap) {
-    mat.onBeforeCompile=shader=>{
-      shader.vertexShader='varying float field;\n'+shader.vertexShader.replace(
-        '#include <begin_vertex>', '#include <begin_vertex>\nfield=smoothstep(28.,39.,length(position.xz));')
-      shader.fragmentShader='varying float field;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
-        diffuseColor.rgb*=mix(texture2D(map,vMapUv).rgb,vec3(.72),.72*field);`)
-    }
-  }
-
+  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.97,flatShading:true})
   const mesh=new T.Mesh(geo,mat)
   mesh.receiveShadow=true
   return mesh
@@ -155,23 +180,18 @@ export function ground(isMap, footprints) {
 // One draw per model. Keep the exported emission and metal masks in vertex attributes.
 export function prepareModels(gltf) {
   const library={}
-  const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.79})
+  const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.79,flatShading:true})
 
   material.onBeforeCompile=shader=>{
-    shader.uniforms.grain={value:grain}
     shader.vertexShader='attribute vec2 finish; varying vec2 surface; varying vec3 localPos;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>','#include <begin_vertex>\nsurface=finish; localPos=position;')
-    shader.fragmentShader='uniform sampler2D grain; varying vec2 surface; varying vec3 localPos;\n'+shader.fragmentShader.replace(
+    shader.fragmentShader='varying vec2 surface; varying vec3 localPos;\n'+shader.fragmentShader.replace(
       '#include <color_fragment>',`#include <color_fragment>
-      vec2 uvNoise=localPos.xy+localPos.z*vec2(.67,-.71);
-      float mottling=texture2D(grain,uvNoise*.34).r;
-      float dirt=texture2D(grain,uvNoise*.072).r;
-      float graininess=clamp((mottling-.65)*2.+dirt*.87,.16,1.44);
-      totalEmissiveRadiance=surface.x*diffuseColor.rgb*vec3(1.,.61,.36)*graininess + surface.y*diffuseColor.rgb*.34;
-      diffuseColor.rgb*=graininess*mix(.32,1.,smoothstep(0.,1.23,localPos.y));`
+      totalEmissiveRadiance=surface.x*diffuseColor.rgb*vec3(1.,.69,.41)+surface.y*diffuseColor.rgb*.28;
+      diffuseColor.rgb*=mix(.39,1.,smoothstep(0.,1.21,localPos.y));`
     ).replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
       metalnessFactor=surface.y;
-      roughnessFactor=clamp(.95-.52*surface.y-.22*mottling,.26,.95);`)
+      roughnessFactor=.91-.69*surface.y;`)
   }
 
   for(const group of gltf.scene.children) {
@@ -185,7 +205,10 @@ export function prepareModels(gltf) {
       for(let i=0;i<position.count;i++){
         positions.push(position.getX(i),position.getY(i),position.getZ(i))
         normals.push(normal.getX(i),normal.getY(i),normal.getZ(i))
-        colors.push(color.r,color.g,color.b)
+        const n=normal.getX(i)*17+normal.getY(i)*31+normal.getZ(i)*73
+        const plane=normal.getX(i)*position.getX(i)+normal.getY(i)*position.getY(i)+normal.getZ(i)*position.getZ(i)
+        const tone=.96+.085*Math.sin(n+plane*38)
+        colors.push(color.r*tone,color.g*tone,color.b*tone)
         finish.push(intensity,metalness)
       }
       for(const index of mesh.geometry.index.array) indices.push(index+offset)

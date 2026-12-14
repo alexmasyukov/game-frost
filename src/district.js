@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { random, texture, ground } from './landscape.js'
+import { random, texture, ground, forest } from './landscape.js'
 
 export const catalogue = {
   Furnace:['Теплоцентр','Три яруса котлов питают паром кольцевую сеть поселения.',3.9],
@@ -13,7 +13,10 @@ export const catalogue = {
   Derrick:['Паровой кран','Тросовая лебёдка поднимает уголь и ящики с припасами.',2.6],
   Freight:['Припасы','Ящики на стальных уголках и бочки в железных обручах.',1.74],
   Lamp:['Газовый фонарь','Два рожка освещают дорогу вдоль паровой магистрали.',.63],
-  Heater:['Обогреватель','Промежуточный узел отопления с ручным вентилем подачи пара.',1.09]
+  Heater:['Обогреватель','Промежуточный узел отопления с ручным вентилем подачи пара.',1.09],
+  Spruce:['Ель','Снег лежит на густых нижних лапах, укрывая ствол от ветра.',1.65],
+  Pine:['Сосна','Над сугробами поднимается высокая крона с открытым стволом.',1.95],
+  Snag:['Сухостой','Обломанные ветви едва выступают из снега на краю леса.',1.43]
 }
 
 const tau=Math.PI*2
@@ -89,11 +92,11 @@ export function district(library,isMap,portrait) {
 
   if(isMap) {
     const keys=Object.keys(catalogue)
-    const order=portrait?[0,6,3,7,2,8,1,5,4,9,10,11]:[0,6,3,7,2,1,5,8,4,9,10,11]
-    const cols=portrait?2:4
+    const order=[0,6,3,7,2,1,5,8,4,9,10,11,12,13,14]
+    const cols=4
     order.forEach((idx,i)=>{
-      const scale=[.79,1,1,.87,1,1,.76,1,.9,1.38,1.3,1.42][idx]
-      add(keys[idx],(i%cols-(cols-1)/2)*12,(Math.floor(i/cols)-(12/cols-1)/2)*13,-.42,scale)
+      const scale=[.79,1,1,.87,1,1,.76,1,.9,1.38,1.3,1.42,1,1,1][idx]
+      add(keys[idx],(i%cols-1.5)*12,(Math.floor(i/cols)-1.5)*13,-.42,scale)
     })
   } else {
     add('Furnace',0,0,-.23)
@@ -132,6 +135,7 @@ export function district(library,isMap,portrait) {
       }
     }
 
+    group.add(forest(library))
     infrastructure(group)
     const cable=new T.BufferGeometry().setFromPoints(wires)
     group.add(new T.LineSegments(cable,new T.LineBasicMaterial({color:0x201e20})))
@@ -142,7 +146,6 @@ export function district(library,isMap,portrait) {
 
   function dispose(){
     terrain.geometry.dispose()
-    terrain.material.map.dispose()
     terrain.material.dispose()
     for(const sprite of group.children) {
       if(sprite.isSprite) sprite.material.dispose()

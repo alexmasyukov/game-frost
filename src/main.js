@@ -95,9 +95,9 @@ function view(model) {
     $('aside small').textContent='Архив поселения'
     $('h1').textContent=name
     $('aside p').textContent=description
-    $('.steps span').textContent=Object.keys(catalogue).indexOf(model.name)+1+' / 12'
+    $('.steps span').textContent=Object.keys(catalogue).indexOf(model.name)+1+' / '+Object.keys(catalogue).length
   } else if(isMap) {
-    const d=portrait()?Math.max(130,51/aspect):Math.max(76,89/aspect)
+    const d=portrait()?Math.max(108,86/aspect):Math.max(98,91/aspect)
     target.set(0,2.4,0)
     camera.position.copy(target).add(new V(0,.785,.62).multiplyScalar(d))
   } else {
@@ -166,7 +166,7 @@ $('#minus').onclick=()=>zoom(1.25)
 function step(dir) {
   const keys=Object.keys(catalogue)
   const key=keys[(keys.indexOf(selected.name)+dir+keys.length)%keys.length]
-  view(current.models.find(m=>m.name===key))
+  view(library[key])
 }
 
 $('#prev').onclick=()=>step(-1)
