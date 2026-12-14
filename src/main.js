@@ -1,5 +1,5 @@
 import './style.css'
-import {rig} from './walkers.js'
+import {mechanism} from './machinery.js'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
@@ -83,7 +83,7 @@ function updateDetail(distance) {
     model.userData.near=near
     const source=(near?detailed:library)[model.name]
     if(model.isMesh) model.geometry=source.geometry
-    else model.children.forEach((joint,i)=>joint.geometry=source.children[i].geometry)
+    else source.children.forEach((joint,i)=>model.children[i].geometry=joint.geometry)
   }
 }
 
@@ -105,7 +105,11 @@ function view(model) {
   if(inspection) studio.remove(inspection)
   scene.remove(studio)
   rim.visible=!selected&&!isMap
-  fire.visible=selected?model.name==='Furnace':!isMap
+  const insideMine=model?.name==='Mine'
+  fire.visible=selected?insideMine||model.name==='Furnace':!isMap
+  fire.intensity=insideMine?15:32
+  if(insideMine) fire.position.set(0,3.4,1.86)
+  else fire.position.set(0,4.1,0)
   renderer.shadowMap.needsUpdate=true
   const panel=$('aside')
   panel.hidden=!selected
@@ -116,7 +120,7 @@ function view(model) {
   if(model) {
     const [name,description,radius]=catalogue[model.name]
     inspection=library[model.name].clone()
-    if(model.name==='Walker') animateInspection=rig(inspection)
+    animateInspection=mechanism(inspection)
     studio.add(inspection)
     scene.add(studio)
     const box=new T.Box3().setFromObject(inspection)
@@ -130,7 +134,7 @@ function view(model) {
     $('aside p').textContent=description
     $('.steps span').textContent=Object.keys(catalogue).indexOf(model.name)+1+' / '+Object.keys(catalogue).length
   } else if(isMap) {
-    const d=portrait()?Math.max(108,86/aspect):Math.max(98,111/aspect)
+    const d=portrait()?Math.max(135,90/aspect):Math.max(98,139/aspect)
     target.set(0,2.4,0)
     camera.position.copy(target).add(new V(0,.785,.62).multiplyScalar(d))
   } else {
@@ -204,7 +208,7 @@ let start
 function pick(e) {
   ray.setFromCamera({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight},camera)
   const hit=ray.intersectObjects(current.models,true)[0]?.object
-  return hit?.parent.name==='Walker'?hit.parent:hit
+  return hit?.parent===current.group?hit:hit?.parent
 }
 
 canvas.addEventListener('pointerdown',e=>{start=[e.clientX,e.clientY]})

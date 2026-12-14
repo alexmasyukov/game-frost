@@ -1,6 +1,7 @@
-import { patrol, rig } from './walkers.js'
+import { patrol } from './walkers.js'
+import { mechanism } from './machinery.js'
 import * as T from 'three'
-import { random, texture, ground, forest, basin } from './landscape.js'
+import { random, texture, ground, forest, basin, mineSite } from './landscape.js'
 
 export const catalogue = {
   Furnace:['Теплоцентр','Три яруса котлов питают паром кольцевую сеть поселения.',3.9],
@@ -18,7 +19,11 @@ export const catalogue = {
   Deadwood:['Сухое дерево','От кроны на краю впадины остались только обледеневшие ветви.',2.1],
   Windthrow:['Бурелом','Порывы ветра пригнули мёртвый ствол к земле.',2.3],
   Snag:['Сухостой','Уцелевшие сучья покрыты инеем.',1.43],
-  Walker:['Паровой ходок','Шесть опор поочерёдно несут котёл. Четыре гибких захвата подбирают грузы со снега.',3.38]
+  Walker:['Паровой ходок','Шесть опор поочерёдно несут котёл. Четыре гибких захвата подбирают грузы со снега.',3.38],
+  Canteen:['Столовая','Над общей кухней поднимается вытяжной фонарь. Пар из городской магистрали греет два котла у входа.',3.98],
+  Hothouse:['Теплица','Два ряда грядок под стеклом. По боковым трубам идёт горячая вода, а верхние фрамуги выпускают лишний пар.',4.16],
+  Extractor:['Угледобытчик','Маховик приводит в движение тяжёлый поршень. По обе стороны станины скапливается уголь.',3.22],
+  Mine:['Угольная шахта','За крепью штольни рельсы уходят в скалу. По ним к погрузочной площадке выходит вагонетка с углём.',4.8]
 }
 
 const tau=Math.PI*2
@@ -28,7 +33,8 @@ const polar=(r,a,y)=>new V(Math.sin(a)*r,y,Math.cos(a)*r)
 
 export function district(library,isMap,portrait) {
   const group=new T.Group()
-  const walkers=[]
+  const motions=[]
+  let walkerCount=0
   const models=[],footprints=[],plumes=[],lightSources=[],wires=[]
   const point=(model,x,y,z)=>model.localToWorld(new V(x,y,z))
   const wire=(a,b)=>wires.push(a,b)
@@ -51,16 +57,25 @@ export function district(library,isMap,portrait) {
     model.scale.setScalar(scale)
     group.add(model)
     models.push(model)
-    if(key==='Walker') {
-      walkers.push(isMap?rig(model):patrol(model,walkers.length))
-    }
+    const motion=key==='Walker'&&!isMap?patrol(model,walkerCount++):mechanism(model,x)
+    if(motion) motions.push(motion)
     if(key!=='Walker'||isMap) footprints.push([x,z,catalogue[key][2]*scale])
 
     function emit(u,h,v,width,drift) {
       plumes.push([point(model,u,h,v),width,drift])
     }
 
-    if(key==='Furnace') {
+    if(key==='Mine') {
+      for(const s of [-1,1]) lamp(point(model,s*2.52,2.76,2.15),3.72,.91)
+    } else if(key==='Extractor') {
+      for(const s of [-1,1]) emit(s*2.04,5.4,-.04,1.13,3.1)
+    } else if(key==='Canteen') {
+      emit(0,6.83,0,1.43,4.4)
+      for(const s of [-1,1]) lamp(point(model,s*1.12,2.08,3.77),3.28,.61)
+    } else if(key==='Hothouse') {
+      emit(0,4.71,-1,.72,1.56)
+      lamp(point(model,0,3.31,3.93),3.34,.43)
+    } else if(key==='Furnace') {
       emit(0,12.85,0,4.12,12)
       emit(1.66,10.87,0,1,3)
       emit(-1.66,10.87,0,1,3)
@@ -98,13 +113,19 @@ export function district(library,isMap,portrait) {
   }
 
   if(isMap) {
-    const keys=Object.keys(catalogue)
-    const order=[0,6,3,7,2,1,5,8,4,9,10,11,12,13,14,15]
-    const cols=4
-    const spacing=portrait?10.5:15
-    order.forEach((idx,i)=>{
-      const scale=[.79,1,1,.87,1,1,.76,1,.9,1.38,1.3,1.42,1,1,1,1.24][idx]
-      add(keys[idx],(i%cols-1.5)*spacing,(Math.floor(i/cols)-1.5)*13,-.42,scale)
+    const order=[
+      'Furnace','Aerostat','Foundry','Cistern','Mine',
+      'Hospital','Lodge','Canteen','Hothouse','Garden',
+      'Tent','Derrick','Extractor','Heater','Lamp',
+      'Deadwood','Windthrow','Snag','Freight','Walker'
+    ]
+    const scales={Furnace:.79,Aerostat:.76,Foundry:.87,Derrick:.9,Freight:1.38,Lamp:1.3,Heater:1.42,Walker:1.24}
+    const cols=portrait?4:5,rows=order.length/cols
+
+    order.forEach((key,i)=>{
+      const x=(i%cols-(cols-1)/2)*(portrait?10.6:14)
+      const z=(Math.floor(i/cols)-(rows-1)/2)*13
+      add(key,x,z,-.42,scales[key]??1)
     })
   } else {
     add('Furnace',0,0,-.23)
@@ -116,9 +137,9 @@ export function district(library,isMap,portrait) {
       })
     }
     ring(['Tent','Lodge','Garden','Hospital','Lodge','Heater','Lodge','Tent'],10.55,.5,.89)
-    ring(['Tent','Lodge','Lodge','Cistern','Lodge','Foundry','Freight','Derrick',
-          'Foundry','Lodge','Aerostat','Lodge','Hospital','Tent','Lodge','Tent'],19.72,.5,.91)
-    ring(['Freight','Tent','Tent','Heater','Freight','Tent','Tent','Freight',
+    ring(['Tent','Canteen','Lodge','Cistern','Lodge','Foundry','Freight','Derrick',
+          'Foundry','Lodge','Aerostat','Lodge','Hospital','Tent','Hothouse','Tent'],19.72,.5,.91)
+    ring(['Freight','Tent','Tent','Heater',null,null,'Tent','Freight',
           'Tent','Tent','Freight','Heater','Tent','Freight','Tent','Tent'],26,.54,.73)
 
     for(let j=0;j<8;j++) {
@@ -141,6 +162,17 @@ export function district(library,isMap,portrait) {
           prev=next
         }
       }
+    }
+
+    const yaw=mineSite.bearing-Math.PI
+    const shaft=polar(mineSite.radius,mineSite.bearing,0)
+    const mine=add('Mine',shaft.x,shaft.z,yaw)
+    const pitLight=new T.PointLight(0xff743d,11,6,1.5)
+    pitLight.position.set(0,3.4,1.86)
+    mine.add(pitLight)
+    for(const s of [-1,1]){
+      const pad=new V(s*5.42,0,3.56).applyAxisAngle(new V(0,1,0),yaw).add(shaft)
+      add('Extractor',pad.x,pad.z,yaw-s*.12,.92)
     }
 
     for(let i=0;i<5;i++) add('Walker',0,0)
@@ -187,7 +219,7 @@ export function district(library,isMap,portrait) {
   }
 
   function animate(time) {
-    for(const walk of walkers) walk(time)
+    for(const motion of motions) motion(time)
     for(const [mist,x] of haze) {
       mist.position.x=x+Math.sin(mist.id+time*.18)*4
     }

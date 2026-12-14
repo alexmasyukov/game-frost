@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { fieldHeight } from './landscape.js'
+import { fieldHeight, mineSite } from './landscape.js'
 
 const tau=Math.PI*2
 const up=new T.Vector3(0,1,0)
@@ -90,7 +90,10 @@ export function patrol(model,index) {
   model.scale.setScalar(.92)
   return time=>{
     const a=angle+time*speed/radius
-    point.set(Math.sin(a)*radius,0,Math.cos(a)*radius)
+    // Give the outer tripod clearance from the coal machinery on each pass.
+    const angleToMine=Math.abs(T.MathUtils.euclideanModulo(a-mineSite.bearing+Math.PI,tau)-Math.PI)
+    const lane=radius-1.1*(1-T.MathUtils.smoothstep(angleToMine,.17,.35))
+    point.set(Math.sin(a)*lane,0,Math.cos(a)*lane)
     model.position.set(point.x,fieldHeight(point.x,point.z)+.09,point.z)
     model.rotation.y=a+Math.PI/2
     animate(time+index*.4,speed,true)

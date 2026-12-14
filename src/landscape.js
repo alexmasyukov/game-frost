@@ -47,9 +47,19 @@ export function texture(kind) {
   return t
 }
 
+// The gallery faces the centre. Its level apron and the notch share one local frame.
+export const mineSite={bearing:2.01,radius:38.9}
+const east=Math.sin(mineSite.bearing),north=Math.cos(mineSite.bearing)
+
+function miningApron(x,z) {
+  const across=Math.abs(x*north-z*east)
+  const along=x*east+z*north
+  return (1-T.MathUtils.smoothstep(across,8,11))*T.MathUtils.smoothstep(along,27,32)
+}
+
 export function fieldHeight(x,z) {
   const field=T.MathUtils.smoothstep(Math.hypot(x,z),27.5,35)
-  return field*elevation(x,z)
+  return field*elevation(x,z)*(1-miningApron(x,z))
 }
 
 // A broken tree line keeps the snowfields open along the main paths.
@@ -58,7 +68,7 @@ export function forest(library) {
   const patch=new T.Group()
   const transform=new T.Object3D()
 
-  for(const [bearing,count] of [[-1.62,8],[-2.34,4],[2.13,7],[1.38,4],[.49,5],[-.67,3]]) {
+  for(const [bearing,count] of [[-1.62,8],[-2.34,4],[2.48,4],[1.38,4],[.49,5],[-.67,3]]) {
     for(let j=0;j<count;j++) {
       const a=bearing+(j/count-.5)*.43+random()*.033
       const r=34.4+random()*3.72
@@ -111,7 +121,10 @@ export function basin() {
     for(let j=0;j<shelves.length;j++) {
       const [offset,t]=shelves[j]
       const angle=a+lean*Math.max(0,t)+.008*(random()-.5)
-      const r=toe+offset+fracture+random()*1.17
+      const portal=1-T.MathUtils.smoothstep(Math.abs(angle-mineSite.bearing),.074,.138)
+      const cut=portal*(1-T.MathUtils.smoothstep(t,.19,.41))
+      const raw=toe+offset+fracture+random()*1.17
+      const r=mix(Math.max(raw,mineSite.radius*miningApron(x*39,z*39)),mineSite.radius+3.5,cut)
       const plateau=T.MathUtils.smoothstep(j,11,15)
       const y=mix((t<0?t:h*t)+random()*(j<3?1.6:1.82),18,plateau)
       positions.push(r*Math.sin(angle),y,r*Math.cos(angle))
@@ -188,7 +201,7 @@ export function ground(isMap, footprints) {
     const packed=-.048+(n-.45)*.14+(dirt-.53)*.061
     const drifts=isMap?0:.17*(1-path)*noise(x*.37,z*.37)-path*.057
     const snowline=isMap?0:T.MathUtils.smoothstep(r,46,56)
-    const y=mix(mix(packed+drifts,field>0?elevation(x,z):0,field),18.2,snowline)
+    const y=mix(mix(packed+drifts,0,field)+(isMap?0:fieldHeight(x,z)),18.2,snowline)
     let shade=(.64+n*.14+random()*.04)*(1-path*(.4+dirt*.42))
 
     if(!isMap) {
@@ -197,6 +210,7 @@ export function ground(isMap, footprints) {
       // Occlusion from the western rim and an opening in the east.
       shade*=.24+.81*T.MathUtils.smoothstep(x-z*.28+noise(x*.1,z*.1)*8,-24,28)
       shade=mix(shade*(1-.61*T.MathUtils.smoothstep(r,34,43)),.66,snowline)
+      shade*=1-miningApron(x,z)*(.42+.39*dirt)
     }
 
     for(const [px,pz,radius] of footprints) {
@@ -280,13 +294,13 @@ export function prepareModels(gltf) {
   }
 
   for(const group of gltf.scene.children) {
-    if(group.name!=='Walker') {
+    if(!['Walker','Mine','Extractor'].includes(group.name)) {
       library[group.name]=prepareMesh(group)
       continue
     }
 
-    const robot=new T.Group()
-    robot.name=group.name
+    const assembly=new T.Group()
+    assembly.name=group.name
     const prototypes=new Map()
 
     for(const joint of group.children) {
@@ -297,10 +311,10 @@ export function prepareModels(gltf) {
       part.position.copy(joint.position)
       part.quaternion.copy(joint.quaternion)
       part.scale.copy(joint.scale)
-      robot.add(part)
+      assembly.add(part)
     }
 
-    library.Walker=robot
+    library[group.name]=assembly
   }
   return library
 }

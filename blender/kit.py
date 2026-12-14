@@ -16,6 +16,7 @@ window = bpy.context.window
 window.scene = scene
 
 palette = {
+    "void":"070a0f", "shale":"323c47", "glaze":"456474", "frostglass":"618491",
     "patina":"386663", "brick":"672b22",
     "ash":"65717a", "soot":"3e4548",
     "coal": "12141a", "iron": "27292b", "steel": "494a49", "rim": "777975",
@@ -59,6 +60,7 @@ def solid(points, polygons, mat):
 
 def finish(name):
     mesh = bpy.data.meshes.new(name)
+    mesh["part"] = name
     # Assign soot to individual snow facets surrounding a flue.
     for i,face in enumerate(faces):
         if slots[i] not in ('snow','ice'):
@@ -796,7 +798,7 @@ def show_models():
         from mathutils import Euler
         space.region_3d.view_rotation = Euler((radians(52), 0, radians(12))).to_quaternion()
         space.region_3d.view_location = (0, 4 if len(models)<9 else 0, 4)
-        space.region_3d.view_distance = 66
+        space.region_3d.view_distance = 74
         space.region_3d.view_perspective = 'ORTHO'
 
 
@@ -1119,6 +1121,240 @@ def walker():
 
 
 walker()
+
+def canteen():
+    # Octagonal refectory with a central stove, ventilated lantern and two soup kettles.
+    drum(-.15,.55,3.44,'steel',n=12)
+    drum(.39,2.48,3.16,'brick',n=12)
+    for z in (.43,1.11,2.55,2.8):
+        drum(z,.11,3.24,'iron',n=12)
+    for a in angles(12):
+        x,y,_=radial(a,3.17,.4)
+        drum(.38,2.66,.104,'steel',None,x,y,8)
+        mid=a+pi/12
+        x,y,z=radial(mid,3.08,1.88)
+        if abs(mid-1.5*pi)>.4:
+            window_unit(x,y,z,mid+pi/2,1.47,1.12)
+        else:
+            box((x,y,1.38),(1.48,.12,2.12),'wood',mid+pi/2)
+            window_unit(x,y-.13,1.85,mid+pi/2,1.07,.61)
+
+        pipe(radial(a,3.59,2.98),radial(a,1.09,4.25),.069,'rim',6)
+        cap(*radial(a,3.19,.11),.52,.55,.51,n=7)
+
+    drum(2.84,.16,3.61,'copper',n=12)
+    drum(2.99,1.26,3.58,'iron',1.06,n=12)
+    drum(4.07,.21,1.46,'ice',1.09,n=12)
+    drum(4.22,.59,1.08,'lamp',n=12)
+    for a in angles(12):
+        pipe(radial(a,1.09,4.21),radial(a,1.09,4.85),.09,'steel')
+    drum(4.81,.54,1.33,'patina',.48,n=12)
+    stack(0,0,5.21,1.48,.39)
+    frost_ring(0,0,2.99,3.51)
+
+    for s in (-1,1):
+        x=s*1.99
+        drum(.2,.33,.5,'iron',.66,x,-2.97,12)
+        drum(.53,.73,.68,'copper',.74,x,-2.97,12)
+        drum(1.26,.13,.77,'brass',None,x,-2.97,12)
+        drum(1.39,.32,.73,'iron',.21,x,-2.97,12)
+        tube([(x,-2.97,1.69),(x,-2.97,2.44),(x,-1.18,2.44)],.115)
+        gauge(x,-3.71,.92,.21)
+        box((s*1.14,-3.52,1.34),(.16,.16,2.69),'wood')
+        box((s*1.12,-3.67,2.09),(.17,.12,.36),'lamp')
+
+    arch(0,-3.36,2.54,1.41,.43,1.55)
+    for i in range(3):
+        box((0,-3.36-i*.36,.36-i*.122),(2.46,.49,.16),'wood')
+
+    # Brass bowl and three rising lines of steam above the doorway.
+    pipe((0,-4.15,2.9),(0,-4.27,2.9),.52,'coal',16)
+    drum(2.58,.26,.15,'brass',.38,0,-4.32,10)
+    for x in (-.15,0,.15):
+        pipe((x,-4.33,2.93),(x-.04,-4.33,3.18),.031,'brass',5)
+    finish('Canteen')
+
+
+def glasshouse():
+    # Two banks of glazed hotbeds and a narrow clerestory.
+    box((0,0,.32),(5.8,7.35,.88),'brick')
+    for z in (.25,.76,2.66):
+        box((0,0,z),(5.95,7.44,.119),'iron')
+
+    for s in (-1,1):
+        for i in range(8):
+            y=i-3.5
+            pipe((s*2.85,y,.68),(s*2.85,y,2.75),.082,'iron')
+            pipe((s*2.9,y,2.74),(s*.45,y,4.21),.087,'patina')
+            pipe((s*.45,y,4.21),(s*.45,y,4.65),.058,'steel')
+            if i==7:
+                continue
+            for j in range(3):
+                m=rng.choice(['glass','glaze','glaze','frostglass','glass','lamp'])
+                box((s*2.84,y+.5,1.08+j*.63),(.069,.946,.59),m)
+                m=rng.choice(['glaze','frostglass','glaze','glass','ice'])
+                box((s*(2.45-j*.8),y+.5,2.98+j*.48),(.89,.952,.064),m,0,s*.54)
+            box((s*.45,y+.5,4.42),(.07,.94,.38),'lamp' if i%3==0 else 'glass')
+
+        for j in range(4):
+            pipe((s*(2.87-j*.8),-3.63,2.74+j*.48),(s*(2.87-j*.8),3.63,2.74+j*.48),.051,'steel')
+        for z in (1.39,2.03):
+            pipe((s*2.89,-3.6,z),(s*2.89,3.6,z),.05,'steel')
+
+        tube([(s*2.31,-3.8,.25),(s*2.31,-3.8,1.04),(s*3.04,-3.8,1.04),(s*3.04,3.54,1.04)],.139)
+        for i in range(6):
+            x=(i-2.5)*.92
+            box((x,3.52*s,1.71),(.87,.083,1.89),'glaze')
+        solid([(-2.86,s*3.54,2.69),(2.86,s*3.54,2.69),(0,s*3.54,4.47)],
+              [(0,1,2) if s<0 else (2,1,0)],'steel')
+        porthole(0,s*3.54,3.31,.425,s)
+
+    box((0,0,4.69),(1.14,7.36,.14),'patina')
+    box((0,-3.76,1.35),(1.65,.6,2.62),'wood')
+    window_unit(0,-4.1,1.68,0,1.16,.83)
+    wheel(1.45,-3.74,1.13,.41)
+    banks(2.86,3.5)
+    finish('Hothouse')
+
+
+def coal_heap(x,y,z,r,count):
+    for _ in range(count):
+        a=rng.random()*tau
+        d=r*rng.random()**.54
+        p=radial(a,d,z+(r-d)*.49,x,y)
+        width=r*rng.uniform(.19,.36)
+        box(p,(width,width*.89,width*1.19),rng.choice(['coal','coal','iron']),a,rng.random())
+
+
+def mechanism(name,components):
+    parent=bpy.data.objects.new(name,None)
+    scene.collection.objects.link(parent)
+    for key,location in components:
+        child=next(obj for obj in models if obj.data and obj.data.get('part')==key)
+        models.remove(child)
+        child.parent=parent
+        child.location=location
+    models.append(parent)
+
+
+def extractor():
+    # A guided vertical ram with a separate rotating crank wheel.
+    box((0,0,.19),(5.63,4.34,.55),'steel')
+    for s in (-1,1):
+        box((0,s*1.94,.56),(5.84,.22,.35),'oak')
+        for y in (-1.39,1.39):
+            pipe((s*1.66,y,.48),(s*.8,y*.49,6.68),.17,'iron')
+            for j in range(3):
+                za=.76+j*1.86
+                xa=1.65-j*.251
+                pipe((s*xa,y*(1-.15*j),za),(-s*(xa-.28),y*(.85-.15*j),za+1.83),.073,'rust')
+        pipe((s*.69,0,.38),(s*.69,0,6.69),.105,'rim')
+        drum(.49,2.92,.62,'rust',None,s*2.04,.04,12)
+        drum(3.39,.49,.64,'copper',.32,s*2.04,.04,12)
+        for h in (.57,1.37,3.24):
+            drum(h,.12,.68,'iron',None,s*2.04,.04,12)
+        stack(s*2.04,.04,3.81,1.47,.19)
+        tube([(s*2.03,.22,2.67),(s*2.03,1.52,2.67),(s*.61,1.52,2.67)],.147)
+        gauge(s*2.04,-.67,2.37,.291)
+        wheel(s*2.04,-.71,1.51,.34)
+        coal_heap(s*2.18,-1.61,.69,.91,21)
+
+    for z in (4.46,6.62):
+        box((0,0,z),(2.34,2.04,.26),'steel')
+        box((0,0,z+.16),(2.29,2.01,.077),'ice')
+    drum(4.63,1.85,.56,'copper',n=12)
+    for h in (4.69,5.41,6.25):
+        drum(h,.14,.63,'brass',n=12)
+    drum(6.75,.27,.56,'iron',.23,n=12)
+    pipe((0,-1.61,4.47),(0,1.19,4.47),.17,'steel')
+    finish('PumpHouse')
+
+    wheel(0,0,0,1.19)
+    pipe((.84,-.23,0),(.84,.25,0),.163,'copper')
+    finish('Flywheel')
+
+    drum(0,4.66,.236,'rim',n=12)
+    drum(0,1.17,.51,'iron',.41,n=12)
+    for h in (.12,.84,1.15):
+        drum(h,.11,.55,'brass' if h>.8 else 'rust',n=12)
+    finish('Ram')
+
+    mechanism('Extractor',[('PumpHouse',(0,0,0)),('Flywheel',(0,-1.58,4.47)),('Ram',(0,0,.54))])
+
+
+def mine():
+    # Fan-shaped wedges of fractured rock around a recessed gallery.
+    for i in range(16):
+        a=i*pi/16
+        b=(i+1)*pi/16
+        def edge(t,dist,y):
+            return (dist*cos(t),y,2.51+dist*sin(t))
+        radius=rng.uniform(4.22,5.28)
+        solid([edge(t,r,v) for v in (-.52-rng.random()*.63,3.18) for t,r in
+               ((a,2.09),(a,radius),(b,radius),(b,2.09))],
+              [(0,1,2,3),(7,6,5,4),(0,4,5,1),(1,5,6,2),(2,6,7,3),(3,7,4,0)],
+              rng.choice(['shale','shale','soot','ash']))
+        pipe(edge(a,2.27,-1.49),edge(b,2.27,-1.49),.22,'iron')
+        pipe(edge(a,2.34,-1.53),edge(b,2.34,-1.53),.085,'brass')
+
+    box((0,3.09,2.24),(5.36,.31,4.91),'void')
+    box((0,.62,.012),(4.66,5.11,.12),'coal')
+    box((0,.69,4.34),(4.9,4.84,.4),'coal')
+    drum(3.32,.37,.185,'lamp',None,0,.41,8)
+    drum(3.68,.21,.33,'iron',.14,0,.41,8)
+    for s in (-1,1):
+        box((s*3.51,.98,1.23),(2.91,4.33,2.74),'shale')
+        for j in range(5):
+            box((s*3.69,-1.19,.31+j*.51),(2.61,.14,.44),'steel' if j==0 else 'oak')
+        pipe((s*4.64,-1.41,.08),(s*3.12,-1.41,2.76),.151,'iron',6)
+        for j in range(5):
+            y=-1.47+j*.99
+            box((s*2.11,y,1.42),(.43,.48,3.03),'oak')
+            pipe((s*2.09,y,2.17),(s*1.07,y,3.93),.16,'wood')
+            box((0,y,3.92),(4.38,.33,.32),'wood')
+            box((s*2.09,y-.26,1.27),(.5,.13,.36),'steel')
+        for z in (.6,1.39,2.99):
+            box((s*2.38,-1.7,z),(.83,.56,.29),'iron')
+        tube([(s*2.81,-1.58,.22),(s*2.81,-1.58,3.93),(s*1.42,-1.58,5.02)],.151)
+        drum(2.43,.71,.205,'lamp',None,s*2.52,-1.98,8)
+        drum(3.14,.24,.37,'iron',.077,s*2.52,-1.98,8)
+        coal_heap(s*3.28,-1.98,.13,1.43,44)
+        for i in range(4):
+            cap(s*(2.8+i*.51),-1.08,2.5,.63,.54,.45,n=7)
+
+    box((0,-1.56,4.65),(5.57,.54,.41),'wood')
+    wheel(0,-1.93,5.15,.77)
+    for j in range(9):
+        x=rng.uniform(-2.72,2.72)
+        pipe((x,-1.78,4.57),(x,-1.78,4.57-rng.uniform(.2,.73)),.071,'ice',5,.004)
+    for j in range(16):
+        box((0,2.68-j*.46,.104),(2.33,.24,.15),'oak')
+    for s in (-1,1):
+        box((s*.66,-.82,.213),(.104,7.69,.136),'rim')
+    finish('Gallery')
+
+    box((0,0,.55),(1.43,1.94,.21),'iron')
+    for s in (-1,1):
+        box((s*.77,0,.97),(.126,2.06,.83),'rust',0,s*.14)
+        box((0,s*.95,.97),(1.49,.12,.83),'wood')
+        for t in (-1,1):
+            pipe((s*.54,t*.62,.287),(s*.79,t*.62,.287),.287,'steel',10)
+            box((s*.78,t*.64,.97),(.16,.14,.87),'brass',0,s*.14)
+        box((s*.86,0,1.42),(.16,2.1,.13),'iron')
+        coal_heap(0,s*.38,1.35,.62,23)
+    finish('CoalCart')
+
+    mechanism('Mine',[('Gallery',(0,0,0)),('CoalCart',(0,-2.73,.28))])
+
+
+canteen()
+glasshouse()
+extractor()
+mine()
+
+for i,obj in enumerate(models):
+    obj.location=((i%5-2)*12,(1.5-i//5)*14,0)
+
 show_models()
 
 if bpy.app.background:
