@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#101a22">
   <title>Северный рубеж — поселение и карта объектов</title>
   <link rel="icon" href="data:,">
-  <script type="module" crossorigin src="./assets/index-CWZ5fRT3.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-va60J5ea.css">
+  <script type="module" crossorigin src="./assets/index-CpN_kOLK.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Cr3n2znq.css">
 </head>
 <body>
   <canvas id="world" aria-label="Трёхмерная сцена"></canvas>
@@ -24,9 +24,17 @@
     <div class="settings">
       <button id="sun" data-icon="sun" title="Сменить освещение"></button>
       <button id="snow" data-icon="snow" title="Снегопад" aria-pressed="true"></button>
+      <button id="quality" data-icon="quality" title="Качество графики" popovertarget="graphics"></button>
       <button id="full" data-icon="full" title="Полный экран"></button>
     </div>
   </header>
+  <section id="graphics" popover aria-labelledby="graphics-title">
+    <h2 id="graphics-title">Качество графики:</h2>
+    <button data-preset="high">Высокое</button>
+    <button data-preset="balanced">Сбалансированное</button>
+    <button data-preset="eco">Экономное</button>
+    <p>Меняются чёткость кадра, тени и густота снегопада. Геометрия моделей сохраняется.</p>
+  </section>
   <div id="wait">Загрузка поселения…</div>
   <aside hidden>
     <button id="close" data-icon="close" title="Вернуться к обзору"></button>
