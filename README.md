@@ -3,7 +3,9 @@
 Интерактивная панорама зимней колонии и каталог из 20 оригинальных моделей.
 Исходники созданы в Blender 5.3.1, сцена работает на Three.js и WebGL 2.
 
-## Запуск
+[Открыть поселение](https://alexmasyukov.github.io/game-frost/#town) · [Карта объектов](https://alexmasyukov.github.io/game-frost/#objects)
+
+## Локальный запуск
 
 ```sh
 npm ci
@@ -26,16 +28,14 @@ npm run dev -- --host 127.0.0.1 --port 5176
 Детали внутри меша можно выделять по связности в режиме редактирования.
 Для ручного экспорта сохраните имена объектов и материалов и экспортируйте сцену в
 [public/district.glb](public/district.glb) в формате glTF Binary с осью Y вверх.
-Этот файл загружается при приближении. В общем плане используется облегчённая модель
-из [public/overview.glb](public/overview.glb). При ручной правке сохраняйте имена и порядок суставов
-в обоих файлах. После экспорта обновите страницу.
+Сцена и карта объектов используют полную геометрию на любом расстоянии от камеры.
+После экспорта обновите страницу.
 
-[Скрипт генерации](blender/kit.py) заново создаёт исходный файл и оба варианта GLB и перезаписывает ручные изменения.
+[Скрипт генерации](blender/kit.py) заново создаёт исходный файл и файл GLB и перезаписывает ручные изменения.
 Для воспроизведения исходного набора на macOS из корня проекта выполните
 
 ```sh
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P blender/kit.py
-/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P blender/kit.py -- --overview
 ```
 
 Маховик, поршень и вагонетка анимированы в [machinery.js](src/machinery.js).

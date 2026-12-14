@@ -55,37 +55,10 @@ scene.add(snow)
 
 let current, atlas, selected, inspection, animateInspection
 const loader=new GLTFLoader()
-const library=await loader.loadAsync('/overview.glb').then(prepareModels).catch(error=>{
+const library=await loader.loadAsync(import.meta.env.BASE_URL+'district.glb').then(prepareModels).catch(error=>{
   $('#wait').textContent='Не удалось загрузить модели. Обновите страницу.'
   throw error
 })
-let detailed,detailRequest
-
-// Switch geometry only, retaining the pose of every joint and the selected object.
-function updateDetail(distance) {
-  if(!selected&&distance>65&&!detailRequest) return
-  if(!detailRequest) {
-    detailRequest=loader.loadAsync('/district.glb').then(gltf=>{
-      detailed=prepareModels(gltf)
-      renderer.shadowMap.needsUpdate=true
-    }).catch(error=>{
-      console.error('Не удалось загрузить детальные модели',error)
-      $('#wait').textContent='Не удалось загрузить детальные модели. Обновите страницу.'
-      $('#wait').hidden=false
-    })
-  }
-
-  if(!detailed) return
-  for(const model of selected?[inspection]:current.models) {
-    const threshold=model.userData.near?34:31
-    const near=!!selected||camera.position.distanceToSquared(model.position)<threshold**2
-    if(model.userData.near===near) continue
-    model.userData.near=near
-    const source=(near?detailed:library)[model.name]
-    if(model.isMesh) model.geometry=source.geometry
-    else source.children.forEach((joint,i)=>model.children[i].geometry=joint.geometry)
-  }
-}
 
 const floor=new T.Mesh(new T.PlaneGeometry(160,160),new T.MeshStandardMaterial({color:0x8696a1}))
 floor.rotation.x=-Math.PI/2
@@ -249,7 +222,6 @@ renderer.setAnimationLoop(ms=>{
   controls.update()
   $('#needle').style.transform='rotate('+(-controls.getAzimuthalAngle())+'rad)'
   const d=controls.getDistance()
-  updateDetail(d)
   scene.fog.near=d-(isMap||selected?0:13)
   scene.fog.far=d+(selected?22:isMap?92:58)
   if(!selected) current.animate(time)

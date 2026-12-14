@@ -2,13 +2,11 @@
 from math import cos, sin, pi, atan2, hypot, radians
 from pathlib import Path
 from random import Random
-import sys
 
 import bpy
 from mathutils import Vector, Matrix
 
 root = Path(__file__).resolve().parents[1]
-overview = '--overview' in sys.argv
 rng = Random(37)
 tau = pi * 2
 scene = bpy.data.scenes.new("North Reach")
@@ -98,8 +96,6 @@ def finish(name):
 
 
 def box(pos, size, mat, angle=0, tilt=0):
-    if overview and (max(size)<.148 or (sorted(size)[1]<.08 and mat!='iron')):
-        return
     x, y, z = (d / 2 for d in size)
     rotation = Matrix.Rotation(angle, 3, 'Z') @ Matrix.Rotation(tilt, 3, 'Y')
 
@@ -117,12 +113,7 @@ def angles(n):
 
 
 def pipe(start, end, radius, mat='iron', n=8, top=None):
-    if overview and radius<.05 and top is None and mat!='brass':
-        return
-
-    if overview:
-        n = min(n, 3 if radius<.11 else 5 if radius<.28 else 8 if radius<1 else 16)
-    elif radius<.1:
+    if radius<.1:
         n = min(n,5)
     elif radius<.25:
         n = min(n,8)
@@ -151,9 +142,7 @@ def drum(z, h, r, m, top=None, x=0, y=0, n=32):
 
 def ring(z, r, size, m, x=0, y=0, n=32):
     # A shared tube profile removes all the internal caps of a segment chain.
-    if overview:
-        n = min(n,16)
-    sides = 3 if overview else 5
+    sides = 5
     points = [radial(a,r+size*cos(b),z+size*sin(b),x,y) for a in angles(n) for b in angles(sides)]
     quads=[]
     for i in range(n):
@@ -187,15 +176,12 @@ def stack(x, y, z, height, r):
 
 def cap(x,y,z,rx,ry,h,mat='snow',n=12):
     """Irregular domed cap with a bevelled lip and a closed underside."""
-    if overview:
-        n = min(n,5)
-    # A local stream lets both levels keep the same lighting, tree shapes and placements.
     rng = Random(f'{x}:{y}:{z}')
     h *= .39
     edge = [rng.uniform(.91,1.07) for _ in range(n)]
     pts, quads = [], []
 
-    profile = ((1,.01),(.52,.9)) if overview else ((.82,-.18),(1,.11),(.82,.74),(.42,.94))
+    profile = ((.82,-.18),(1,.11),(.82,.74),(.42,.94))
     for k,(radius,dz) in enumerate(profile):
         for i,a in enumerate(angles(n)):
             r = radius*edge[i]
@@ -229,9 +215,6 @@ def gauge(x,y,z,r):
     for d,w,m in [(0,1.16,'iron'),(.04,1.06,'brass'),(.066,.86,'white')]:
         pipe((x,y+.07,z),(x,y-d-.05,z),r*w,m,20)
 
-    if overview:
-        return
-
     for i in range(11):
         a = pi*(1.25-i*.15)
         start = (x+r*.61*cos(a),y-.124,z+r*.61*sin(a))
@@ -250,14 +233,14 @@ def tube(points,r,m='copper'):
         reach = min((b-a).length*.42,(c-b).length*.42,2.52*r)
         p = b+(a-b).normalized()*reach
         q = b+(c-b).normalized()*reach
-        bends=2 if overview else 4
+        bends=4
         for i in range(bends+1):
             t=i/bends
             path.append((1-t)**2*p+2*(1-t)*t*b+t*t*q)
 
     path.append(pts[-1])
     verts,quads=[],[]
-    sides=4 if overview else 8
+    sides=8
     axis = (path[1]-path[0]).normalized().orthogonal().normalized()
     for i,p in enumerate(path):
         tangent = (path[min(i+1,len(path)-1)]-path[max(i-1,0)]).normalized()
@@ -292,11 +275,11 @@ def porthole(x,y,z,r,sign=-1):
 
 
 def arch(x,y,z,rx,rz,d):
-    """A ribbed barrel vault and continuous, thick snow cover."""
+    """A ribbed barrel vault with a thin drift along its spine."""
     def pt(a,v,offset=0):
         return (x+(rx+offset)*cos(a),y+v,z+(rz+offset)*sin(a))
 
-    steps=8 if overview else 16
+    steps=24
     for i in range(steps):
         a,b=pi*i/steps,pi*(i+1)/steps
         for side in (-d/2,d/2):
@@ -309,16 +292,17 @@ def arch(x,y,z,rx,rz,d):
             pipe(pt(a,-d/2),pt(a,d/2),.046,'steel')
 
     verts,faces=[],[]
-    rows = 10 if overview else 20
-    cols = 4 if overview else 8
+    rows = max(8,round(d*13))
+    cols = 12
     for j in range(rows+1):
         v=(j/rows-.5)*(d+.12)
         for i in range(cols+1):
             t=i/cols
-            spread = .39+.16*cos(3*v)+.075*sin(v*7.2+t*4)
+            spread = .38+.129*cos(2.6*v)+.055*sin(v*5.3+t*3)
             angle=pi/2+spread*(t*2-1)+.15*sin(2*v)
-            offset=.022+.061*sin(t*pi)**.41+.009*sin(v*12+t*3)
-            verts.append(pt(angle,v,offset if i*j and i<cols and j<rows else .004))
+            end_taper=min(1,j*.7,(rows-j)*.7)
+            offset=.018+end_taper*sin(t*pi)**.49*(.086+.012*sin(v*7+t*3))
+            verts.append(pt(angle,v,offset))
             if i*j:
                 k=j*(cols+1)+i
                 faces.append((k-cols-2,k-1,k,k-cols-1))
@@ -468,10 +452,10 @@ def window_unit(x, y, z, a, width=.85, height=.87):
     height *= .81
     piece(.035,width+.16,height+.13,'oak')
     piece(.079,width,height,'glass' if rng.random()<.69 else 'lamp')
-    for i in ([0] if overview else range(-1,2)):
+    for i in range(-1,2):
         box((x+.12*sin(a)+width*i*.25*cos(a),y-.12*cos(a)+width*i*.25*sin(a),z),(.036,.07,height),'iron',a)
 
-    for t in ([0] if overview else (-.16,.16)):
+    for t in (-.16,.16):
         piece(.118,width,.04,'iron',t*height)
     piece(.14,width+.23,.095,'ice',-height/2-.035)
 
@@ -489,7 +473,7 @@ def gable(x, w, d, z, rise, mat):
 
         slab(0,0,.03,(length,d+.55,.15),'iron')
         slab(0,0,.12,(length-.13,d+.44,.08),'steel')
-        rows = int(d/(.41 if overview else .19))
+        rows = int(d/.19)
 
         for i in range(rows):
             y = (d+.42)*(i/rows-.5)
@@ -497,19 +481,19 @@ def gable(x, w, d, z, rise, mat):
 
         # Windblown drifts thinning out along the seam and eaves.
         verts, polys = [], []
-        rows = 13 if overview else 30
-        cols = 3 if overview else 6
+        rows = round(d*15)
+        cols = 10
         for i in range(rows+1):
             v = (d+.44)*(i/rows-.5)
-            drift = (.47 if s<0 else .26)+.125*sin(3*v)+.069*sin(v*13)
+            drift = (.48 if s<0 else .285)+.113*sin(2.4*v)+.044*cos(v*5.22)+.017*sin(v*9)
 
             for j in range(cols+1):
                 t = j/cols
-                shift = length*(t*drift-.5)
-                depth = .155+.097*sin(t*pi)**.38+.013*sin(v*2.3)+.011*cos(v*13+t*7)
-                if i in (0,rows):
-                    depth=.15
-                verts.append((x+s*(w/4+shift*cos(a)),v,z+rise/2-shift*sin(a)+depth))
+                # Measure height along the roof normal even on the steep tents.
+                run = .024+t*drift*(length-.39)
+                taper = min(1,i*.62,(rows-i)*.62)
+                thickness = .171+taper*(1-t*t)**.57*(.104+.011*sin(v*2.3)+.009*cos(v*6+t*4))
+                verts.append((x+s*run*cos(a),v,z+rise-run*sin(a)+thickness/cos(a)))
                 if i*j:
                     k = i*(cols+1)+j
                     face = (k-cols-2,k-cols-1,k,k-1)
@@ -528,14 +512,14 @@ def gable(x, w, d, z, rise, mat):
             y = rng.uniform(-d/2,d/2)
             pipe((x+s*(w/2+.14),y,z),(x+s*(w/2+.14),y,z-rng.uniform(.16,.51)),.051,'ice',5,.004)
 
-    pipe((x,-d/2-.22,z+rise+.21),(x,d/2+.22,z+rise+.21),.091,'ice',10)
+    pipe((x,-d/2-.22,z+rise+.218/cos(a)),(x,d/2+.22,z+rise+.218/cos(a)),.092,'ice',10)
 
 
 def wheel(x,y,z,r):
     def point(a, radius):
         return (x+radius*cos(a),y,z+radius*sin(a))
 
-    teeth = 12 if overview else 24
+    teeth = 24
     for a in angles(teeth):
         pipe(point(a,r),point(a+tau/teeth,r),.068*r,'rust',6)
         box(point(a,r*1.06),(.14*r,.18*r,.132*r),'steel',0,-a)
@@ -1365,9 +1349,7 @@ if bpy.app.background:
             if area.type == 'VIEW_3D':
                 area.spaces.active.shading.light = 'STUDIO'
 
-    if not overview:
-        bpy.ops.wm.save_as_mainfile(filepath=str(root/'blender'/'NorthReach.blend'), compress=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(root/'blender'/'NorthReach.blend'), compress=True)
 
-    output = 'overview.glb' if overview else 'district.glb'
-    bpy.ops.export_scene.gltf(filepath=str(root/'public'/output), use_active_scene=True,
+    bpy.ops.export_scene.gltf(filepath=str(root/'public'/'district.glb'), use_active_scene=True,
                               export_format='GLB', export_yup=True)

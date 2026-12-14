@@ -99,14 +99,27 @@ export function forest(library) {
 export function basin() {
   const geo=new T.BufferGeometry()
   const positions=[],colors=[],indices=[]
-  const n=354
+  const n=544
   const tint=new T.Color()
   const dark=new T.Color(0x152738),blue=new T.Color(0x6d94af),ice=new T.Color(0xa6c2d0)
-  const shelves=[
+  const profile=[
     [-4,-5],[-2,-.1],[0,.045],[1.9,.16],[2.35,.28],
     [2.12,.34],[3.6,.36],[4.4,.52],[4.17,.71],[5.24,.77],
     [4.3,.92],[5.4,1],[7.8,1.02],[11,1.01],[15,1],[19,.96]
   ]
+
+  const shelves=[]
+  for(let i=0;i<profile.length;i++){
+    const [r,h]=profile[i]
+    shelves.push([r,h,i])
+    if(i===profile.length-1) break
+    const [nr,nh]=profile[i+1]
+    const slices=i>10?2:3
+    for(let j=1;j<slices;j++) {
+      shelves.push([mix(r,nr,j/slices),mix(h,nh,j/slices),i+j/slices])
+    }
+  }
+  const sediment=new T.Color(0x393137)
 
   for(let i=0;i<n;i++) {
     const a=i/n*Math.PI*2
@@ -119,20 +132,23 @@ export function basin() {
     const lean=(channel-.5)*.11
 
     for(let j=0;j<shelves.length;j++) {
-      const [offset,t]=shelves[j]
-      const angle=a+lean*Math.max(0,t)+.008*(random()-.5)
+      const [offset,t,level]=shelves[j]
+      const cracks=noise(64*x+level*.2,64*z-level*.22)
+      const angle=a+lean*Math.max(0,t)+.004*(random()-.5)
       const portal=1-T.MathUtils.smoothstep(Math.abs(angle-mineSite.bearing),.074,.138)
       const cut=portal*(1-T.MathUtils.smoothstep(t,.19,.41))
-      const raw=toe+offset+fracture+random()*1.17
+      const raw=toe+offset+fracture*.77+.89*cracks+.34*random()
       const r=mix(Math.max(raw,mineSite.radius*miningApron(x*39,z*39)),mineSite.radius+3.5,cut)
-      const plateau=T.MathUtils.smoothstep(j,11,15)
-      const y=mix((t<0?t:h*t)+random()*(j<3?1.6:1.82),18,plateau)
+      const plateau=T.MathUtils.smoothstep(level,11,15)
+      const y=mix((t<0?t:h*t)+channel*.7+cracks*.67+random()*.38,18,plateau)
       positions.push(r*Math.sin(angle),y,r*Math.cos(angle))
       const striation=.32*channel+.29*random()+.42*fluting
       tint.copy(dark).lerp(blue,striation)
-      const edge=j===6||j===9||j===2
-      if(j>=11||edge) tint.lerp(ice,(j>=11?.69:.27)+random()*.2)
+      const edge=level===6||level===9||level===2
+      if(level>=11||edge) tint.lerp(ice,(level>=11?.69:.22)+random()*.16)
       tint.multiplyScalar((.47+.96*(x*.5+.5))*(.49+.61*fluting))
+      const grime=1-T.MathUtils.smoothstep(y,2,6.5+fracture+cracks*3.4)
+      tint.lerp(sediment,grime*(.5+.37*cracks)).multiplyScalar(1-.36*grime)
       tint.lerp(ice,plateau)
       colors.push(tint.r,tint.g,tint.b)
       if(j===0)continue
@@ -179,16 +195,17 @@ function elevation(x,z) {
 
 // Concentrate vertices around the settlement and extend the snow beyond the fog.
 function fieldCoordinate(v) {
-  return v + Math.sign(v)*.24*Math.max(0,Math.abs(v)-32)**2
+  return v + Math.sign(v)*.48*Math.max(0,Math.abs(v)-38)**2
 }
 
 export function ground(isMap, footprints) {
   const size=isMap?112:102
-  const steps=isMap?66:158
+  const steps=isMap?66:222
   const geo=new T.PlaneGeometry(size,size,steps,steps).rotateX(-Math.PI/2)
   const pos=geo.attributes.position
   const colors=[]
   const color=new T.Color()
+  const mud=new T.Color(0x433b36)
 
   for(let i=0;i<pos.count;i++) {
     const x=fieldCoordinate(pos.getX(i))
@@ -220,6 +237,13 @@ export function ground(isMap, footprints) {
 
     pos.setXYZ(i,x,y,z)
     color.setRGB(.53,.72,.85).multiplyScalar(shade)
+    if(!isMap) {
+      const slush=noise(x*.47,z*.47)*.5+noise(x*.15,z*.15)*.31+dirt*.19
+      const debris=T.MathUtils.smoothstep(r+slush*6,34,43)*(1-snowline)
+      const coal=miningApron(x,z)*(1-snowline)
+      const stain=clamp((debris*.88+coal*.61+path*.85+.18*(1-field))*(.22+slush*.83))
+      color.lerp(mud,stain*.86).multiplyScalar(1-stain*.28)
+    }
     colors.push(color.r,color.g,color.b)
   }
 
