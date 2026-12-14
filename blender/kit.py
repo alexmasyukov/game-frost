@@ -597,6 +597,29 @@ def service_wall(w,d,h,works):
             tube([(x,-d/2-.27,.24),(x,-d/2-.27,h+.23+i*.42),(x,.5,h+.23+i*.42)],.095)
 
 
+def hospital_cross(center, width, height, arm, depth, roof=False):
+    # One continuous outline. Both faces stand proud of the backing plate.
+    x,y,z = center
+    a,w,h = arm/2,width/2,height/2
+    outline = [
+        (-a,-h),(a,-h),(a,-a),(w,-a),(w,a),(a,a),
+        (a,h),(-a,h),(-a,a),(-w,a),(-w,-a),(-a,-a)
+    ]
+
+    n = len(outline)
+    points = [
+        (x+t,y+u,z+v) if roof else (x+u,y-t,z+v)
+        for t in (-depth/2,depth/2) for u,v in outline
+    ]
+
+    faces = [tuple(reversed(range(n))),tuple(range(n,2*n))]
+    for i in range(n):
+        j = (i+1)%n
+        faces.append((i,j,j+n,i+n))
+
+    solid(points,faces,'oxblood')
+
+
 def building(name, w, d, h, roof):
     clinic = name=='Hospital'
     works = name=='Foundry'
@@ -674,12 +697,10 @@ def building(name, w, d, h, roof):
     if clinic:
         for s in (-1,1):
             box((0,s*(d/2+.14),4.38),(1.56,.21,1.54),'white')
-            box((0,s*(d/2+.26),4.38),(.37,.05,1.18),'oxblood')
-            box((0,s*(d/2+.26),4.38),(1.18,.05,.37),'oxblood')
+            hospital_cross((0,s*(d/2+.27),4.38),1.18,1.18,.37,.08)
 
         box((0,0,h+roof+2.15),(.16,1.54,.83),'white')
-        box((0,0,h+roof+2.67),(.16,.39,2.01),'oxblood')
-        box((0,0,h+roof+2.67),(.17,1.36,.4),'oxblood')
+        hospital_cross((0,0,h+roof+2.67),1.36,2.01,.39,.24,roof=True)
 
     elif not works:
         porthole(0,y-.23,h+.65,.49)
