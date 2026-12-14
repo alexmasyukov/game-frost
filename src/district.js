@@ -80,15 +80,15 @@ export function district(library,isMap,portrait) {
     } else if(key==='Aerostat') {
       lamp(point(model,0,5.72,0),3,.65)
     } else if(key==='Foundry') {
-      emit(1.23,10.69,-2.2,2.11,6)
-      emit(-1.23,8.94,-2.2,1.46,5)
+      emit(1.23,10.82,-2.2,2.11,6)
+      emit(-1.23,9.08,-2.2,1.46,5)
       lamp(point(model,0,1.63,3.99),5,.51)
     } else if(key==='Tent') {
-      emit(.99,3.84,-1.23,.74,2.35)
+      emit(.99,3.98,-1.23,.74,2.35)
       lamp(point(model,0,1.26,2.42),3.73,.67)
     } else if(key==='Lodge'||key==='Hospital') {
-      const h=key==='Lodge'?5.32:6.97
-      emit(1.2,h,-1.32,.98,3.16)
+      const h=key==='Lodge'?5.48:7.12
+      emit(key==='Lodge'?1.2:1.39,h,key==='Lodge'?-1.36:-1.3,.98,3.16)
       lamp(point(model,0,1.84,3.61),4.69,.68)
       for(const s of [-1,1]) lamp(point(model,s*(key==='Lodge'?2.64:2.95),1.7,.69),3.97,.32)
     }
@@ -210,14 +210,14 @@ export function district(library,isMap,portrait) {
 }
 
 function infrastructure(group) {
-  const placed=[]
+  const placed=[],pipes=[]
   const item=new T.Object3D()
-  const put=(p,yaw,x,y,z,col)=>{
+  const put=(p,yaw,x,y,z,col,parts=placed)=>{
     item.position.copy(p)
     item.rotation.y=yaw
     item.scale.set(x,y,z)
     item.updateMatrix()
-    placed.push([item.matrix.clone(),new T.Color(col)])
+    parts.push([item.matrix.clone(),new T.Color(col)])
   }
 
   for(const r of [5.24,14.27,23.73]) {
@@ -231,23 +231,36 @@ function infrastructure(group) {
 
   for(let j=0;j<8;j++) {
     const a=j*tau/8
-    for(let i=0;i<90;i++) {
-      const r=3.23+i*.27
+    const main=r=>{
       const p=polar(r,a,.19)
       p.x-=1.23*Math.cos(a)
       p.z+=1.23*Math.sin(a)
-      const d=i%5===0?.33:.232
-      put(p,a,d,d,.273,i%5===0?0x453f3c:0x573b2d)
-      const track=polar(r,a,.018)
+      return p
+    }
+
+    put(main(15.25),a,.241,.241,24.3,0x844629,pipes)
+    for(let i=0;i<18;i++) {
+      const r=3.23+i*1.35
+      put(main(r),a,.332,.332,.162,0x393839,pipes)
+      put(main(r+.092),a,.3,.3,.039,0xa77944,pipes)
+    }
+    for(let i=0;i<90;i++) {
+      const track=polar(3.23+i*.27,a,.018)
       put(track,a,1.33,.06,.18,0x54483d)
     }
   }
 
-  const mesh=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial(),placed.length)
-  placed.forEach(([matrix,color],i)=>{
-    mesh.setMatrixAt(i,matrix)
-    mesh.setColorAt(i,color)
-  })
-  mesh.receiveShadow=true
-  group.add(mesh)
+  function batch(shape,entries,metalness) {
+    const surface=new T.MeshStandardMaterial({flatShading:true,metalness,roughness:.68})
+    const mesh=new T.InstancedMesh(shape,surface,entries.length)
+    entries.forEach(([matrix,color],i)=>{
+      mesh.setMatrixAt(i,matrix)
+      mesh.setColorAt(i,color)
+    })
+    mesh.receiveShadow=true
+    group.add(mesh)
+  }
+
+  batch(new T.BoxGeometry(),placed,.14)
+  batch(new T.CylinderGeometry(.5,.5,1,10).rotateX(Math.PI/2),pipes,.49)
 }

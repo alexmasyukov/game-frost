@@ -15,10 +15,11 @@ window.scene = scene
 
 palette = {
     "needles":"172e32", "spruce":"293f42", "patina":"386663", "brick":"672b22",
+    "ash":"65717a", "soot":"3e4548",
     "coal": "12141a", "iron": "27292b", "steel": "494a49", "rim": "777975",
-    "brass": "a97c49", "copper": "81482b", "rust": "50332a", "oxblood": "782d21",
+    "brass": "a97c49", "copper": "9c5934", "rust": "6b3727", "oxblood": "782d21",
     "wood": "49382d", "pine": "795d44", "oak": "302724", "cloth": "938372",
-    "hemp": "856547", "ice": "a3bfd1", "snow": "bcced9", "white": "bab6a5",
+    "hemp": "856547", "ice": "96b8cf", "snow": "dcecf6", "white": "bab6a5",
     "glass": "324040", "fire": "ff5809", "lamp": "ff922a", "heat": "f4390e",
 }
 
@@ -42,6 +43,7 @@ for key, hex_color in palette.items():
 
 vertices, faces, slots = [], [], []
 models = []
+chimneys = []
 
 
 def solid(points, polygons, mat):
@@ -55,6 +57,24 @@ def solid(points, polygons, mat):
 
 def finish(name):
     mesh = bpy.data.meshes.new(name)
+    # Assign soot to individual snow facets surrounding a flue.
+    for i,face in enumerate(faces):
+        if slots[i] not in ('snow','ice'):
+            continue
+        for x,y,z,r in chimneys:
+            v = vertices[face[0]]
+            if v[2]<z-.64 or abs(v[0]-x)>4*r or abs(v[1]-y)>4*r:
+                continue
+            mid = sum((Vector(vertices[k]) for k in face),Vector())/len(face)
+            d = hypot(mid.x-x, mid.y-y)/r
+            if d<1.56:
+                slots[i]='soot'
+            elif d<2.01:
+                slots[i]='ash'
+            elif d<2.65:
+                slots[i]='ice'
+
+    chimneys.clear()
     mesh.from_pydata(vertices, [], faces)
     keys = list(dict.fromkeys(slots))
 
@@ -121,12 +141,181 @@ def rail(z, r, x=0, y=0, n=24):
 
 
 def stack(x, y, z, height, r):
+    chimneys.append((x,y,z,r))
     drum(z,height,r,'iron',r*.8,x,y,12)
 
     for t in (.18, .58, .85, .97):
         drum(z+height*t,.1,r*(1.13-.22*t),'copper',None,x,y,12)
 
-    drum(z+height,.025,r*.73,'coal',None,x,y,12)
+    drum(z+.79*height,height*.21,r*.88,'coal',r*.91,x,y,12)
+    drum(z+height,.13,r*1.14,'iron',None,x,y,12)
+    drum(z+height+.13,.025,r*.86,'coal',None,x,y,12)
+    drum(z,.15,r*1.38,'coal',r*1.18,x,y,12)
+
+
+def cap(x,y,z,rx,ry,h,mat='snow',n=12):
+    """Irregular domed cap with a bevelled lip and a closed underside."""
+    edge = [rng.uniform(.91,1.07) for _ in range(n)]
+    pts, quads = [], []
+
+    for k,(radius,dz) in enumerate(((.82,-.18),(1,.11),(.86,.64),(.42,.94))):
+        for i,a in enumerate(angles(n)):
+            r = radius*edge[i]
+            pts.append((x+rx*r*cos(a),y+ry*r*sin(a),z+h*(dz+rng.uniform(-.05,.05))))
+            if k:
+                p = (k-1)*n+i
+                q = (k-1)*n+(i+1)%n
+                quads.append((p,q,q+n,p+n))
+
+    solid(pts,[*quads,tuple(reversed(range(n))),tuple(range(3*n,4*n))],mat)
+
+
+def frost_ring(x,y,z,r,n=19):
+    for i in range(n):
+        a = rng.random()*tau
+        p = radial(a,r,z,x,y)
+        pipe(p,radial(a,r,z-rng.uniform(.15,.59),x,y),rng.uniform(.034,.073),'ice',5,.003)
+
+
+def banks(rx,ry):
+    for s in (-1,1):
+        for i in range(6):
+            y = ry*(i/2.5-1)
+            cap(s*rx,y,.04,rng.uniform(.38,.92),ry*.34,rng.uniform(.3,.78),n=9)
+        for t in (-1,1):
+            cap(s*rx*.74,t*ry,.02,rx*.42,.6,rng.uniform(.28,.59),n=9)
+
+
+def gauge(x,y,z,r):
+    # Raised brass bezel, porcelain dial, engraved ticks and a pressure needle.
+    for d,w,m in [(0,1.16,'iron'),(.04,1.06,'brass'),(.066,.86,'white')]:
+        pipe((x,y+.07,z),(x,y-d-.05,z),r*w,m,20)
+
+    for i in range(11):
+        a = pi*(1.25-i*.15)
+        start = (x+r*.61*cos(a),y-.124,z+r*.61*sin(a))
+        end = (x+r*.8*cos(a),y-.124,z+r*.8*sin(a))
+        pipe(start,end,.014,'iron' if i<9 else 'oxblood',4)
+
+    pipe((x,y-.139,z),(x+.46*r,y-.139,z+.52*r),r*.049,'oxblood',5)
+    pipe((x,y-.139,z),(x,y-.164,z),r*.12,'iron',8)
+
+
+def tube(points,r,m='copper'):
+    # Chamfered bends, continuous walls and flanges along a swept tube.
+    pts = list(map(Vector,points))
+    path = [pts[0]]
+    for a,b,c in zip(pts,pts[1:],pts[2:]):
+        reach = min((b-a).length*.42,(c-b).length*.42,2.52*r)
+        p = b+(a-b).normalized()*reach
+        q = b+(c-b).normalized()*reach
+        for i in range(6):
+            t=i/5
+            path.append((1-t)**2*p+2*(1-t)*t*b+t*t*q)
+
+    path.append(pts[-1])
+    verts,quads=[],[]
+    axis = (path[1]-path[0]).normalized().orthogonal().normalized()
+    for i,p in enumerate(path):
+        tangent = (path[min(i+1,len(path)-1)]-path[max(i-1,0)]).normalized()
+        side = tangent.cross(axis).normalized()
+        axis = side.cross(tangent)
+        for j,a in enumerate(angles(10)):
+            verts.append(p+r*(cos(a)*axis+sin(a)*side))
+            if i:
+                k=(i-1)*10+j
+                l=(i-1)*10+(j+1)%10
+                quads.append((k,l,l+10,k+10))
+
+    solid(verts,quads,m)
+    for a,b in zip(pts,pts[1:]):
+        if (b-a).length>r*5:
+            center=(a+b)*.5
+            edge=(b-a).normalized()*r*.39
+            pipe(center-edge,center+edge,r*1.27,'brass',12)
+
+
+def porthole(x,y,z,r,sign=-1):
+    for d,w,m in [(.14,1.22,'iron'),(.24,1.09,'brass'),(.26,.87,'coal'),(.28,.75,'lamp')]:
+        pipe((x,y,z),(x,y+sign*d,z),r*w,m,16)
+    for a in angles(10):
+        px=x+r*.98*cos(a)
+        pz=z+r*.98*sin(a)
+        pipe((px,y+sign*.24,pz),(px,y+sign*.265,pz),r*.061,'steel',6)
+
+    box((x,y+sign*.302,z),(.057,.048,r*1.62),'iron')
+    box((x,y+sign*.302,z),(r*1.62,.048,.057),'iron')
+    cap(x,y+sign*.155,z+1.08*r,r*.76,.18,.143)
+
+
+def arch(x,y,z,rx,rz,d):
+    """A ribbed barrel vault and continuous, thick snow cover."""
+    def pt(a,v,offset=0):
+        return (x+(rx+offset)*cos(a),y+v,z+(rz+offset)*sin(a))
+
+    steps=16
+    for i in range(steps):
+        a,b=pi*i/steps,pi*(i+1)/steps
+        for side in (-d/2,d/2):
+            solid([pt(a,side),pt(b,side),(x,y+side,z)],
+                  [(0,1,2) if side<0 else (0,2,1)],'rust')
+            pipe(pt(a,side),pt(b,side),.09,'brass',6)
+
+        solid([pt(a,-d/2),pt(a,d/2),pt(b,d/2),pt(b,-d/2)],[(0,1,2,3)],'iron')
+        if i%2==0:
+            pipe(pt(a,-d/2),pt(a,d/2),.046,'steel')
+
+    verts,faces=[],[]
+    for j in range(17):
+        v=(j/16-.5)*(d+.25)
+        for i in range(17):
+            t=i/16
+            angle=.12+(pi-.24)*t
+            offset=.124+.26*sin(angle)+.045*sin(v*2)+rng.uniform(-.038,.038)
+            verts.append(pt(angle,v,offset if i*j and i<16 and j<16 else .014))
+            if i*j:
+                k=j*17+i
+                faces.append((k-18,k-1,k,k-17))
+
+    solid(verts,faces,'snow')
+    for sign in (-1,1):
+        for j in range(12):
+            v=rng.uniform(-d/2,d/2)
+            p=(x+sign*rx,y+v,z+.07)
+            pipe(p,(p[0],p[1],z-rng.uniform(.14,.6)),rng.uniform(.029,.071),'ice',5,.003)
+
+
+def forge_stack(x,y,z,h,r):
+    drum(z,h*.55,r*1.42,'brick',r*1.04,x,y,16)
+    for i in range(9):
+        drum(z+i*h*.06,.036,r*(1.48-.044*i),'rust',None,x,y,16)
+    chimneys.append((x,y,z,r*1.26))
+    stack(x,y,z+h*.5,h*.5,r*1.08)
+
+
+def cladding(w,d,h):
+    for sign in (-1,1):
+        for j in range(4):
+            x=(j/4-.375)*w
+            for z in (1.05,2.13):
+                box((x,sign*(d/2+.032),z),(w/4-.082,.055,1.045),'rust' if j%2 else 'steel')
+                for t in (-1,1):
+                    for k in (-1,1):
+                        px=x+t*(w/8-.145)
+                        pz=z+k*.426
+                        pipe((px,sign*(d/2+.06),pz),(px,sign*(d/2+.104),pz),.038,'rim',6)
+
+        for i in range(4):
+            y=(i/4-.375)*d
+            box((sign*(w/2+.042),y,.47),(.041,d/4-.052,.48),'ice')
+            for j in range(6):
+                x=sign*(w/2+.077)
+                v=y+(j/6-.43)*d/4
+                solid([(x,v-.13,.64),(x,v+.13,.64),(x,v,rng.uniform(.75,1.1))],
+                      [(0,1,2) if sign==1 else (2,1,0)],'ice')
+
+        cap(0,sign*d/2,h+.005,w*.52,.235,.13)
+    banks(w/2,d/2)
 
 
 def furnace():
@@ -177,6 +366,10 @@ def furnace():
     for i in range(17):
         pipe((-.24,-2.23,2.88+i*.34),(.24,-2.23,2.88+i*.34),.033,'brass')
 
+    # Ice caught on cold pipe flanges and the truss around the flue.
+    for a in angles(8):
+        cap(*radial(a,1.95,6.17),.21,.21,.105,n=7)
+
     # Radial pressure gauges, inspection flanges, top stays and steam bypasses.
     for a in angles(12):
         for z,r in ((.82,3.06),(2.58,2.81),(4.37,1.98),(8.22,2.11),(12.61,1.37)):
@@ -198,6 +391,20 @@ def furnace():
                 drum(z,.115,.208,'steel',None,x,y,12)
 
     wheel(0,-3.57,1.65,.59)
+    gauge(0,-3.29,2.83,.34)
+    gauge(0,-1.67,9.06,.41)
+    for a in angles(8):
+        x,y,z=radial(a,2.59,2.75)
+        cap(x,y,z,.35,.46,.17)
+        x,y,z=radial(a,3.46,.21)
+        cap(x,y,z,.78,.68,.32)
+    frost_ring(0,0,2.67,2.83)
+    frost_ring(0,0,8.44,2.12,12)
+    ring(8.44,1.96,.134,'snow')
+    ring(2.68,2.77,.123,'snow')
+    for s in (-1,1):
+        tube([(s*1.08,-.48,9.69),(s*1.47,-.48,9.69),(s*1.47,-.48,11.49),(s*.86,-.48,11.49)],.124,'patina')
+        tube([(s*1.74,-1.06,4.49),(s*2.25,-1.06,4.49),(s*2.25,-1.06,7.59),(s*1.29,-1.06,7.59)],.155)
     finish('Furnace')
 
 
@@ -241,12 +448,14 @@ def gable(x, w, d, z, rise, mat):
         verts, polys = [], []
         for i in range(57):
             v = (d+.44)*(i/56-.5)
-            drift = (.71 if s<0 else .52) + .12*sin(v*4) + .09*cos(9*v) + rng.uniform(-.075,.075)
+            drift = (.97 if s<0 else .91)+.041*sin(3*v)+rng.uniform(-.026,.026)
 
             for j in range(11):
                 t = j/10
                 shift = length*(t*drift-.5)
-                depth = .16 + (.131+rng.uniform(-.026,.026)) * sin(t*pi)**.44
+                depth = .168+.37*(sin(t*pi)**.27)+.055*sin(v*2.3)+rng.uniform(-.018,.018)
+                if i in (0,56):
+                    depth=.15
                 verts.append((x+s*(w/4+shift*cos(a)),v,z+rise/2-shift*sin(a)+depth))
                 if i*j:
                     k = i*11+j
@@ -254,8 +463,9 @@ def gable(x, w, d, z, rise, mat):
                     polys.append(face if s>0 else face[::-1])
 
         solid(verts,polys,'snow')
-        for i in range(33):
-            slab((d+.44)*(i/33-.5),length*.46,.171,(rng.uniform(.04,.32),d/32,.062),'ice')
+        for i in range(7):
+            v=(i/6-.5)*d
+            cap(x+s*(w/2+.09),v,z+.087,.26,d*.124,.26,n=8)
 
         for i in range(5):
             y = (d+.45)*(i/4-.5)
@@ -263,9 +473,9 @@ def gable(x, w, d, z, rise, mat):
 
         for i in range(21):
             y = rng.uniform(-d/2,d/2)
-            pipe((x+s*(w/2+.14),y,z),(x+s*(w/2+.14),y,z-rng.uniform(.16,.51)),.029,'ice',5,.008)
+            pipe((x+s*(w/2+.14),y,z),(x+s*(w/2+.14),y,z-rng.uniform(.16,.51)),.051,'ice',5,.004)
 
-    box((x,0,z+rise+.24),(.18,d+.6,.18),'steel')
+    pipe((x,-d/2-.22,z+rise+.21),(x,d/2+.22,z+rise+.21),.216,'snow',10)
 
 
 def wheel(x,y,z,r):
@@ -319,26 +529,28 @@ def service_wall(w,d,h,works):
     for i in range(2):
         p = (x+i*.18,y,2.65)
         q = (x+i*.18,y,h+.6+i*.3)
-        pipe(p,q,.083,'copper')
-        pipe(q,(w*.24,y,q[2]),.083,'copper')
+        tube([p,q,(w*.24,y,q[2])],.115,'patina' if i else 'copper')
 
     wheel(x,y-.52,1.31,.31)
+    gauge(x,y-.457,2.04,.234)
+    tube([(-w*.37,-d*.45,1.89),(-w*.56,-d*.45,1.89),(-w*.56,-d*.45,h+.85),
+          (-w*.27,-d*.45,h+.85),(-w*.27,-d*.45,h-.24)],.129,'patina')
     if works:
-        wheel(-w*.28,-d/2-.34,2.97,1.19)
-        wheel(-w*.42,-d/2-.34,1.36,.56)
+        wheel(-w*.28,-d/2-.34,2.85,.937)
+        wheel(-w*.42,-d/2-.34,1.38,.49)
 
     for s in (-1,1):
         for i in range(2):
             x = s*(w*.5-.14-i*.23)
-            pipe((x,-d/2-.27,.24),(x,-d/2-.27,h+.23+i*.42),.08,'copper')
-            pipe((x,-d/2-.27,h+.23+i*.42),(x,.5,h+.23+i*.42),.08,'copper')
+            tube([(x,-d/2-.27,.24),(x,-d/2-.27,h+.23+i*.42),(x,.5,h+.23+i*.42)],.095)
 
 
 def building(name, w, d, h, roof):
     clinic = name=='Hospital'
     works = name=='Foundry'
     box((0,0,.18),(w+.45,d+.46,.56),'steel')
-    box((0,0,h/2),(w,d,h),'rust' if works else 'wood')
+    box((0,0,h/2),(w,d,h),'brick' if works else 'wood')
+    cladding(w,d,h)
 
     for s in (-1,1):
         for i in range(1,int(h/.26)):
@@ -353,7 +565,8 @@ def building(name, w, d, h, roof):
             window_unit(s*w/2,d*((i+.5)/4-.5),1.64,s*pi/2,d/4-.41,1.33 if works else .87)
 
         for y in (-d/2,d/2):
-            window_unit(s*w*.357,y,1.55,0 if y<0 else pi,w*.195)
+            if not (works and s<0 and y<0):
+                window_unit(s*w*.357,y,1.55,0 if y<0 else pi,w*.195)
 
         if clinic:
             for i in range(4):
@@ -366,15 +579,29 @@ def building(name, w, d, h, roof):
     if works:
         for s in (-1,1):
             gable(s*w/4,w/2,d,h,roof,'steel')
-            stack(s*1.23,d*.32,h+roof-.48,5.92 if s>0 else 4.18,.43)
+            forge_stack(s*1.23,d*.32,h+roof-.48,5.92 if s>0 else 4.18,.43)
             pipe((s*w*.56,-2,.22),(s*w*.56,-2,h+.41),.16,'copper')
             pipe((s*w*.56,-2,h+.41),(s*w*.38,-2,h+.41),.16,'copper')
-            box((s*w/4,-d/2-.06,h+.31),(1.51,.1,.43),'fire')
+            porthole(s*w/4,-d/2,h+.43,.419)
+            for j in range(12):
+                box((s*w/2,d*(j/12-.45),h-.32),(.086,.032,.46),'rust')
 
     else:
-        gable(0,w,d,h,roof,'oak')
-        stack(w*.25,d*.21,h+roof*.44,1.81,.22)
-        window_unit(0,d/2,h+.41,pi,.64,.54)
+        if clinic:
+            gable(0,w,d,h,roof,'oak')
+            drum(h+.51,1.64,.93,'rust',n=12)
+            drum(h+1.94,.63,.89,'lamp',n=12)
+            for a in angles(12):
+                pipe(radial(a,.91,h+1.9),radial(a,.91,h+2.67),.073,'iron',6)
+            drum(h+2.54,.16,1.11,'patina',n=12)
+            drum(h+2.69,.87,1.16,'snow',.16,n=12)
+            frost_ring(0,0,h+2.73,1.063,9)
+        else:
+            arch(0,0,h,w/2+.16,roof,d+.43)
+            porthole(0,d/2+.22,h+.5,.44,1)
+
+        stack(w*.25,d*.21,h+roof*.44,1.81,.24)
+        drum(h+roof*.83,.28,.49,'coal',.29,w*.25,d*.21,12)
 
     y = -d/2
     box((0,y-.09,1.2),(1.42,.16,2.31),'oak')
@@ -382,14 +609,15 @@ def building(name, w, d, h, roof):
     window_unit(0,y-.24,1.63,0,.75,.48)
 
     for s in (-1,1):
-        box((s*.88,y-.85,1.23),(.13,.14,2.49),'iron')
+        drum(.04,2.41,.097,'iron',None,s*.88,y-.85,10)
         box((s*.71,y-.17,2.03),(.14,.22,.31),'lamp')
 
     for i in range(3):
         box((0,y-.6-i*.31,.37-i*.14),(2.14,.72,.17),'pine' if i<2 else 'ice')
 
-    box((0,y-.5,2.46),(2.23,1.32,.18),'iron')
-    box((0,y-.5,2.6),(2.16,1.3,.14),'snow')
+    arch(0,y-.63,2.39,1.06,.31,1.23)
+    gauge(1.06,y-.33,1.71,.19)
+    wheel(1.06,y-.31,1.08,.26)
 
     if clinic:
         for s in (-1,1):
@@ -397,12 +625,12 @@ def building(name, w, d, h, roof):
             box((0,s*(d/2+.26),4.38),(.37,.05,1.18),'oxblood')
             box((0,s*(d/2+.26),4.38),(1.18,.05,.37),'oxblood')
 
-        box((0,0,h+roof+.44),(.16,1.54,.83),'white')
-        box((0,0,h+roof+.9),(.16,.39,2.01),'oxblood')
-        box((0,0,h+roof+.9),(.17,1.36,.4),'oxblood')
+        box((0,0,h+roof+2.15),(.16,1.54,.83),'white')
+        box((0,0,h+roof+2.67),(.16,.39,2.01),'oxblood')
+        box((0,0,h+roof+2.67),(.17,1.36,.4),'oxblood')
 
     elif not works:
-        window_unit(0,y,h+.44,0,.86,.59)
+        porthole(0,y-.23,h+.65,.49)
 
     service_wall(w,d,h,works)
     finish(name)
@@ -429,6 +657,7 @@ def tent():
         box((0,s*2.26,2.32),(1.66,.19,.15),'wood')
 
     stack(.99,1.23,1.42,2.42,.145)
+    banks(1.83,2.19)
     finish('Tent')
 
 
@@ -459,9 +688,21 @@ def greenhouse():
 
     drum(4.34,.42,.76,'iron')
     drum(4.75,.4,.94,'snow',.12)
+    drum(3.87,.48,1.96,'snow',1.23,n=24)
+    drum(4.31,.21,1.24,'snow',.72,n=24)
+    frost_ring(0,0,3.96,1.92,13)
     box((0,-3.12,1.12),(1.56,1.24,2.3),'wood')
     window_unit(0,-3.76,1.18,0,.84,1.54)
     box((0,-3.17,2.32),(1.83,1.47,.22),'snow')
+    cap(0,0,4.96,.86,.86,.44)
+    frost_ring(0,0,1.67,3.39,24)
+    for a in angles(12):
+        x,y,z=radial(a,3.24,.09)
+        cap(x,y,z,.77,.83,.45,n=8)
+
+    arch(0,-3.27,2.41,.91,.21,1.39)
+    tube([(1,-2.96,.42),(1,-2.96,2.04),(1,-1.81,2.04)],.108,'patina')
+    gauge(1,-3.11,1.41,.23)
     finish('Garden')
 
 
@@ -523,6 +764,8 @@ def suspension():
     pipe((0,0,1.23),(0,0,4.05),.055)
     pipe((0,-.7,1.18),(0,.7,1.18),.53,'copper',16)
     wheel(0,-.7,1.18,.8)
+    cap(0,0,12.57,.79,.85,.22)
+    frost_ring(0,0,.45,2.49,7)
     finish('Aerostat')
 
 
@@ -553,6 +796,13 @@ def water():
     for i in range(23):
         pipe((-.32,-1.98,i*.33),(.32,-1.98,i*.33),.035,'steel')
 
+    drum(7.48,.91,2.04,'snow',.19,n=24)
+    ring(7.46,1.84,.176,'snow')
+    frost_ring(0,0,7.48,1.87)
+    frost_ring(0,0,4.47,2.32)
+    banks(1.36,1.27)
+    gauge(0,-1.76,5.66,.38)
+    tube([(1,0,.18),(1.96,0,.18),(1.96,0,6.26),(1.43,0,6.26)],.173,'patina')
     finish('Cistern')
 
 
@@ -586,6 +836,9 @@ def crane():
     for s in (-1,1):
         pipe((4.4,0,2.75),(4.4+s*.59,0,1.86),.045,'iron')
     crate(4.4,0,1.04,1.15)
+    arch(-.77,0,3.17,.91,.27,2.21)
+    gauge(-.25,-1.18,1.9,.19)
+    cap(4.4,0,2.01,.68,.64,.21)
     finish('Derrick')
 
 
@@ -608,6 +861,9 @@ def props():
         for z in (.09,.29,.86,1.01):
             drum(z,.061,.41,'steel',None,x,y,12)
         drum(1.07,.06,.37,'ice',None,x,y,12)
+    cap(-.51,.05,2.01,.65,.68,.22)
+    cap(.59,.16,.89,.68,.69,.17)
+    cap(1.08,-.68,.13,1.16,.72,.43)
     finish('Freight')
 
     for z,h,r,m,t in [(0,.31,.39,'iron',.3),(.3,.93,.204,'steel',.15),(1.2,2.93,.11,'iron',.08),
@@ -618,9 +874,11 @@ def props():
         pipe((0,0,4.06),(s*.85,0,4.06),.058,'iron')
         drum(3.39,.43,.141,'lamp',.19,s*.77,0,6)
         drum(3.82,.27,.29,'iron',.044,s*.77,0,6)
+        drum(3.92,.22,.254,'snow',.055,s*.77,0,8)
         drum(3.31,.09,.19,'brass',None,s*.77,0,6)
         for a in angles(4):
             pipe(radial(a,.15,3.37,s*.77),radial(a,.194,3.81,s*.77),.018,'coal',4)
+    cap(0,0,.09,.58,.53,.29)
     finish('Lamp')
 
     for s in (-1,1):
@@ -637,6 +895,10 @@ def props():
     drum(2.6,.34,.71,'rust',.42,n=12)
     stack(0,0,2.89,1.12,.28)
     wheel(0,-.69,.88,.41)
+    ring(2.63,.61,.105,'snow',n=12)
+    frost_ring(0,0,2.67,.687,8)
+    gauge(0,-.54,2.61,.207)
+    cap(-.64,-.46,.22,.76,.51,.31)
     finish('Heater')
 
 
@@ -670,8 +932,8 @@ def winter_tree(name, height, floors, radius):
         lower, upper = [], []
         top = min(height+.27,z+height*(.29 if name=='Spruce' else .25))
         for j,a in enumerate(angles(sides)):
-            reach = width*rng.uniform(.83,1.14)*(.65 if j%2 else 1)
-            tip = z+(.13 if j%2 else -.18)+rng.uniform(-.15,.14)
+            reach = width*rng.uniform(.83,1.14)*(.78 if j%2 else 1)
+            tip = z+(.062 if j%2 else -.071)+rng.uniform(-.15,.14)
             lower.append(radial(a+offset,reach,tip))
             upper.append(radial(a+offset,reach*rng.uniform(.82,.98),tip+.16+.19*rng.random()))
 
