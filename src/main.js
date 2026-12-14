@@ -14,7 +14,7 @@ renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFShadowMap
 renderer.shadowMap.autoUpdate=false
 renderer.toneMapping=T.ACESFilmicToneMapping
-renderer.toneMappingExposure=1.21
+renderer.toneMappingExposure=1.01
 
 const scene=new T.Scene()
 const camera=new T.PerspectiveCamera(36,innerWidth/innerHeight,.18,240)
@@ -25,38 +25,68 @@ controls.maxPolarAngle=1.48
 controls.minDistance=4
 controls.maxDistance=220
 controls.screenSpacePanning=false
-const fill=new T.DirectionalLight(0xbfddff,1.02)
+const fill=new T.DirectionalLight(0x8ab6d7,.52)
 fill.position.set(10,7,24)
 scene.add(fill)
-const sky=new T.HemisphereLight(0xa7d3ff,0xbdafa4,1.55)
-const sun=new T.DirectionalLight(0xf7ebd6,2.55)
-sun.position.set(-25,32,-23)
+const sky=new T.HemisphereLight(0x96bcd8,0x3c566a,1.04)
+const sun=new T.DirectionalLight(0xafd9ef,2.14)
+sun.position.set(32,26,-21)
 sun.castShadow=true
 Object.assign(sun.shadow.camera,{left:-40,right:40,top:40,bottom:-40,near:.5,far:115})
 sun.shadow.mapSize.set(2048,2048)
 sun.shadow.normalBias=.036
 sun.shadow.bias=-.00018
 sun.shadow.radius=2
-const fire=new T.PointLight(0xff852c,86,16,1.7)
+const fire=new T.PointLight(0xff5829,32,12,1.7)
 fire.position.set(0,4.1,0)
-scene.add(sun,sky,fire)
-scene.background=new T.Color(0x7c97af)
-scene.fog=new T.Fog(0x7794ac,37,90)
+const rim=new T.PointLight(0x75cef6,1730,55,1.63)
+rim.position.set(30,17,-17)
+scene.add(sun,sky,fire,rim)
+scene.background=new T.Color(0x435e75)
+scene.fog=new T.Fog(0x4c6d85,37,90)
 
 const flakes=Float32Array.from({length:13050},()=>80*random()-40)
 const snowGeometry=new T.BufferGeometry()
 snowGeometry.setAttribute('position',new T.BufferAttribute(flakes,3))
 const snow=new T.Points(snowGeometry,new T.PointsMaterial({
-  size:.127,map:texture('flake'),opacity:.87,transparent:true,depthWrite:false,color:0xe6f4ff
+  size:.154,map:texture('flake'),opacity:.87,transparent:true,depthWrite:false,color:0xe6f4ff
 }))
 scene.add(snow)
 
 let current, atlas, selected, inspection, animateInspection
-const gltf=await new GLTFLoader().loadAsync('/district.glb').catch(error=>{
+const loader=new GLTFLoader()
+const library=await loader.loadAsync('/overview.glb').then(prepareModels).catch(error=>{
   $('#wait').textContent='Не удалось загрузить модели. Обновите страницу.'
   throw error
 })
-const library=prepareModels(gltf)
+let detailed,detailRequest
+
+// Switch geometry only, retaining the pose of every joint and the selected object.
+function updateDetail(distance) {
+  if(!selected&&distance>65&&!detailRequest) return
+  if(!detailRequest) {
+    detailRequest=loader.loadAsync('/district.glb').then(gltf=>{
+      detailed=prepareModels(gltf)
+      renderer.shadowMap.needsUpdate=true
+    }).catch(error=>{
+      console.error('Не удалось загрузить детальные модели',error)
+      $('#wait').textContent='Не удалось загрузить детальные модели. Обновите страницу.'
+      $('#wait').hidden=false
+    })
+  }
+
+  if(!detailed) return
+  for(const model of selected?[inspection]:current.models) {
+    const threshold=model.userData.near?34:31
+    const near=!!selected||camera.position.distanceToSquared(model.position)<threshold**2
+    if(model.userData.near===near) continue
+    model.userData.near=near
+    const source=(near?detailed:library)[model.name]
+    if(model.isMesh) model.geometry=source.geometry
+    else model.children.forEach((joint,i)=>joint.geometry=source.children[i].geometry)
+  }
+}
+
 const floor=new T.Mesh(new T.PlaneGeometry(160,160),new T.MeshStandardMaterial({color:0x8696a1}))
 floor.rotation.x=-Math.PI/2
 floor.position.y=-.015
@@ -70,15 +100,15 @@ let isMap=false
 function view(model) {
   selected=model
   animateInspection=null
+  fill.intensity=(night?.21:.52)*(selected?2.5:1)
   current.group.visible=!selected
   if(inspection) studio.remove(inspection)
   scene.remove(studio)
+  rim.visible=!selected&&!isMap
   fire.visible=selected?model.name==='Furnace':!isMap
   renderer.shadowMap.needsUpdate=true
   const panel=$('aside')
   panel.hidden=!selected
-  $('#labels').hidden=!!selected
-  $('#hover').hidden=true
   controls.reset()
   const aspect=camera.aspect
   const target=controls.target
@@ -104,8 +134,8 @@ function view(model) {
     target.set(0,2.4,0)
     camera.position.copy(target).add(new V(0,.785,.62).multiplyScalar(d))
   } else {
-    target.set(0,4.5,0)
-    camera.position.copy(target).add(new V(4.4,24.5,47).multiplyScalar(Math.max(1,1.04/aspect)))
+    target.set(0,2.3,0)
+    camera.position.copy(target).add(new V(2.2,63,45).multiplyScalar(Math.max(1,1.04/aspect)))
   }
   controls.update()
 }
@@ -119,18 +149,6 @@ function mode(map) {
   fire.visible=!map
   $('#town').setAttribute('aria-pressed',!map)
   $('#atlas').setAttribute('aria-pressed',map)
-  $('#labels').replaceChildren()
-
-  if(map) {
-    for(const model of current.models) {
-      const button=document.createElement('button')
-      button.textContent=catalogue[model.name][0]
-      button.onclick=()=>view(model)
-      model.label=button
-      $('#labels').append(button)
-    }
-  }
-
   view()
   renderer.shadowMap.needsUpdate=true
 }
@@ -151,12 +169,13 @@ let night=false
 $('#sun').onclick=()=>{
   night=!night
   $('#sun').innerHTML=icon(night?'moon':'sun')
-  fill.intensity=night?.41:1.02
-  sky.intensity=night?.55:1.55
-  sun.intensity=night?.61:2.55
-  sun.color.set(night?0x749bdf:0xf7ebd6)
-  scene.background.set(night?0x1b2c46:0x7c97af)
-  scene.fog.color.set(night?0x21324a:0x7794ac)
+  rim.intensity=night?560:1730
+  fill.intensity=(night?.21:.52)*(selected?2.5:1)
+  sky.intensity=night?.5:1.04
+  sun.intensity=night?.61:2.14
+  sun.color.set(night?0x749bdf:0xafd9ef)
+  scene.background.set(night?0x1b2c46:0x435e75)
+  scene.fog.color.set(night?0x21324a:0x4c6d85)
 }
 
 function zoom(factor) {
@@ -194,17 +213,9 @@ canvas.addEventListener('pointerup',e=>{
   start=null
 })
 canvas.onpointermove=e=>{
-  const hit=!e.buttons&&!selected&&!isMap&&e.pointerType==='mouse'&&pick(e)
-  const tip=$('#hover')
-  tip.hidden=!hit
+  const hit=!e.buttons&&!selected&&e.pointerType==='mouse'&&pick(e)
   canvas.style.cursor=hit?'pointer':''
-  if(hit){
-    tip.textContent=catalogue[hit.name][0]
-    tip.style.left=e.clientX+'px'
-    tip.style.top=e.clientY-16+'px'
-  }
 }
-canvas.onpointerleave=()=>$('#hover').hidden=true
 
 window.onresize=()=>{
   renderer.setSize(innerWidth,innerHeight)
@@ -228,27 +239,20 @@ let last=0
 renderer.setAnimationLoop(ms=>{
   const time=ms*.001,dt=Math.min(time-last,.075)
   last=time
+  // Clear the near rim at long range. Low camera angles remain available in town.
+  const onRim=!isMap&&!selected?T.MathUtils.smoothstep(controls.getDistance(),35,60):0
+  controls.maxPolarAngle=T.MathUtils.lerp(1.48,1.01,onRim)
   controls.update()
   $('#needle').style.transform='rotate('+(-controls.getAzimuthalAngle())+'rad)'
   const d=controls.getDistance()
-  scene.fog.near=d-(isMap||selected?0:6)
-  scene.fog.far=d+(selected?22:isMap?92:76)
+  updateDetail(d)
+  scene.fog.near=d-(isMap||selected?0:13)
+  scene.fog.far=d+(selected?22:isMap?92:58)
   if(!selected) current.animate(time)
   else if(animateInspection) animateInspection(time)
   if((!selected||animateInspection)&&Math.floor(time*20)!==Math.floor((time-dt)*20)) {
     renderer.shadowMap.needsUpdate=true
   }
-  if(isMap&&!selected) {
-    for(const model of current.models) {
-      const p=model.position.clone()
-      p.z+=catalogue[model.name][2]+.39
-      p.project(camera)
-      model.label.style.left=(p.x+1)*innerWidth/2+'px'
-      model.label.style.top=(1-p.y)*innerHeight/2+'px'
-      model.label.hidden=p.z>1||p.z< -1
-    }
-  }
-
   if(snow.visible){
     for(let i=0;i<flakes.length;i+=3){
       flakes[i]+=(.91+Math.sin(i+time)*.49)*dt

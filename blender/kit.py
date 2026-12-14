@@ -2,11 +2,13 @@
 from math import cos, sin, pi, atan2, hypot, radians
 from pathlib import Path
 from random import Random
+import sys
 
 import bpy
 from mathutils import Vector, Matrix
 
 root = Path(__file__).resolve().parents[1]
+overview = '--overview' in sys.argv
 rng = Random(37)
 tau = pi * 2
 scene = bpy.data.scenes.new("North Reach")
@@ -14,13 +16,13 @@ window = bpy.context.window
 window.scene = scene
 
 palette = {
-    "needles":"172e32", "spruce":"293f42", "patina":"386663", "brick":"672b22",
+    "patina":"386663", "brick":"672b22",
     "ash":"65717a", "soot":"3e4548",
     "coal": "12141a", "iron": "27292b", "steel": "494a49", "rim": "777975",
-    "brass": "a97c49", "copper": "9c5934", "rust": "6b3727", "oxblood": "782d21",
+    "brass": "876c54", "copper": "774a38", "rust": "553731", "oxblood": "782d21",
     "wood": "49382d", "pine": "795d44", "oak": "302724", "cloth": "938372",
-    "hemp": "856547", "ice": "96b8cf", "snow": "dcecf6", "white": "bab6a5",
-    "glass": "324040", "fire": "ff5809", "lamp": "ff922a", "heat": "f4390e",
+    "hemp": "856547", "ice": "7392a9", "snow": "a6becb", "white": "bab6a5",
+    "glass": "324040", "fire": "df481c", "lamp": "d66b42", "heat": "f4390e",
 }
 
 materials = {}
@@ -37,7 +39,7 @@ for key, hex_color in palette.items():
 
     if key in ('lamp', 'fire', 'heat'):
         node.inputs['Emission Color'].default_value = rgb
-        node.inputs['Emission Strength'].default_value = 1.9
+        node.inputs['Emission Strength'].default_value = 1.1
 
     materials[key] = mat
 
@@ -94,6 +96,8 @@ def finish(name):
 
 
 def box(pos, size, mat, angle=0, tilt=0):
+    if overview and (max(size)<.148 or (sorted(size)[1]<.08 and mat!='iron')):
+        return
     x, y, z = (d / 2 for d in size)
     rotation = Matrix.Rotation(angle, 3, 'Z') @ Matrix.Rotation(tilt, 3, 'Y')
 
@@ -111,11 +115,27 @@ def angles(n):
 
 
 def pipe(start, end, radius, mat='iron', n=8, top=None):
+    if overview and radius<.05 and top is None and mat!='brass':
+        return
+
+    if overview:
+        n = min(n, 3 if radius<.11 else 5 if radius<.28 else 8 if radius<1 else 16)
+    elif radius<.1:
+        n = min(n,5)
+    elif radius<.25:
+        n = min(n,8)
+
     p, q = Vector(start), Vector(end)
     axis = (q-p).normalized()
     up = Vector((0,0,1) if abs(axis.z) < .98 else (0,1,0))
     u = up.cross(axis).normalized()
     v = axis.cross(u)
+
+    # Icicles and twigs need only one vertex at the tip.
+    if top is not None and top<=.014:
+        solid([p+(u*cos(a)+v*sin(a))*radius for a in angles(n)]+[q],
+              [tuple(reversed(range(n)))]+[(i,(i+1)%n,n) for i in range(n)],mat)
+        return
 
     solid([center + (u*cos(a) + v*sin(a))*r
            for center, r in ((p, radius), (q, radius if top is None else top)) for a in angles(n)],
@@ -128,8 +148,18 @@ def drum(z, h, r, m, top=None, x=0, y=0, n=32):
 
 
 def ring(z, r, size, m, x=0, y=0, n=32):
-    for a in angles(n):
-        pipe(radial(a,r,z,x,y), radial(a+tau/n,r,z,x,y), size, m, 6)
+    # A shared tube profile removes all the internal caps of a segment chain.
+    if overview:
+        n = min(n,16)
+    sides = 3 if overview else 5
+    points = [radial(a,r+size*cos(b),z+size*sin(b),x,y) for a in angles(n) for b in angles(sides)]
+    quads=[]
+    for i in range(n):
+        for j in range(sides):
+            k=i*sides+j
+            l=i*sides+(j+1)%sides
+            quads.append((k,(k+sides)%len(points),(l+sides)%len(points),l))
+    solid(points,quads,m)
 
 
 def rail(z, r, x=0, y=0, n=24):
@@ -155,10 +185,16 @@ def stack(x, y, z, height, r):
 
 def cap(x,y,z,rx,ry,h,mat='snow',n=12):
     """Irregular domed cap with a bevelled lip and a closed underside."""
+    if overview:
+        n = min(n,5)
+    # A local stream lets both levels keep the same lighting, tree shapes and placements.
+    rng = Random(f'{x}:{y}:{z}')
+    h *= .39
     edge = [rng.uniform(.91,1.07) for _ in range(n)]
     pts, quads = [], []
 
-    for k,(radius,dz) in enumerate(((.82,-.18),(1,.11),(.86,.64),(.42,.94))):
+    profile = ((1,.01),(.52,.9)) if overview else ((.82,-.18),(1,.11),(.82,.74),(.42,.94))
+    for k,(radius,dz) in enumerate(profile):
         for i,a in enumerate(angles(n)):
             r = radius*edge[i]
             pts.append((x+rx*r*cos(a),y+ry*r*sin(a),z+h*(dz+rng.uniform(-.05,.05))))
@@ -167,7 +203,7 @@ def cap(x,y,z,rx,ry,h,mat='snow',n=12):
                 q = (k-1)*n+(i+1)%n
                 quads.append((p,q,q+n,p+n))
 
-    solid(pts,[*quads,tuple(reversed(range(n))),tuple(range(3*n,4*n))],mat)
+    solid(pts,[*quads,tuple(reversed(range(n))),tuple(range(len(pts)-n,len(pts)))],mat)
 
 
 def frost_ring(x,y,z,r,n=19):
@@ -181,15 +217,18 @@ def banks(rx,ry):
     for s in (-1,1):
         for i in range(6):
             y = ry*(i/2.5-1)
-            cap(s*rx,y,.04,rng.uniform(.38,.92),ry*.34,rng.uniform(.3,.78),n=9)
+            cap(s*rx,y,.04,rng.uniform(.17,.45),ry*.34,rng.uniform(.3,.78),n=9)
         for t in (-1,1):
-            cap(s*rx*.74,t*ry,.02,rx*.42,.6,rng.uniform(.28,.59),n=9)
+            cap(s*rx*.74,t*ry,.02,rx*.36,.35,rng.uniform(.28,.59),n=9)
 
 
 def gauge(x,y,z,r):
     # Raised brass bezel, porcelain dial, engraved ticks and a pressure needle.
     for d,w,m in [(0,1.16,'iron'),(.04,1.06,'brass'),(.066,.86,'white')]:
         pipe((x,y+.07,z),(x,y-d-.05,z),r*w,m,20)
+
+    if overview:
+        return
 
     for i in range(11):
         a = pi*(1.25-i*.15)
@@ -209,22 +248,24 @@ def tube(points,r,m='copper'):
         reach = min((b-a).length*.42,(c-b).length*.42,2.52*r)
         p = b+(a-b).normalized()*reach
         q = b+(c-b).normalized()*reach
-        for i in range(6):
-            t=i/5
+        bends=2 if overview else 4
+        for i in range(bends+1):
+            t=i/bends
             path.append((1-t)**2*p+2*(1-t)*t*b+t*t*q)
 
     path.append(pts[-1])
     verts,quads=[],[]
+    sides=4 if overview else 8
     axis = (path[1]-path[0]).normalized().orthogonal().normalized()
     for i,p in enumerate(path):
         tangent = (path[min(i+1,len(path)-1)]-path[max(i-1,0)]).normalized()
         side = tangent.cross(axis).normalized()
         axis = side.cross(tangent)
-        for j,a in enumerate(angles(10)):
+        for j,a in enumerate(angles(sides)):
             verts.append(p+r*(cos(a)*axis+sin(a)*side))
             if i:
-                k=(i-1)*10+j
-                l=(i-1)*10+(j+1)%10
+                k=(i-1)*sides+j
+                l=(i-1)*sides+(j+1)%sides
                 quads.append((k,l,l+10,k+10))
 
     solid(verts,quads,m)
@@ -253,7 +294,7 @@ def arch(x,y,z,rx,rz,d):
     def pt(a,v,offset=0):
         return (x+(rx+offset)*cos(a),y+v,z+(rz+offset)*sin(a))
 
-    steps=16
+    steps=8 if overview else 16
     for i in range(steps):
         a,b=pi*i/steps,pi*(i+1)/steps
         for side in (-d/2,d/2):
@@ -266,18 +307,26 @@ def arch(x,y,z,rx,rz,d):
             pipe(pt(a,-d/2),pt(a,d/2),.046,'steel')
 
     verts,faces=[],[]
-    for j in range(17):
-        v=(j/16-.5)*(d+.25)
-        for i in range(17):
-            t=i/16
-            angle=.12+(pi-.24)*t
-            offset=.124+.26*sin(angle)+.045*sin(v*2)+rng.uniform(-.038,.038)
-            verts.append(pt(angle,v,offset if i*j and i<16 and j<16 else .014))
+    rows = 10 if overview else 20
+    cols = 4 if overview else 8
+    for j in range(rows+1):
+        v=(j/rows-.5)*(d+.12)
+        for i in range(cols+1):
+            t=i/cols
+            spread = .39+.16*cos(3*v)+.075*sin(v*7.2+t*4)
+            angle=pi/2+spread*(t*2-1)+.15*sin(2*v)
+            offset=.022+.061*sin(t*pi)**.41+.009*sin(v*12+t*3)
+            verts.append(pt(angle,v,offset if i*j and i<cols and j<rows else .004))
             if i*j:
-                k=j*17+i
-                faces.append((k-18,k-1,k,k-17))
+                k=j*(cols+1)+i
+                faces.append((k-cols-2,k-1,k,k-cols-1))
 
-    solid(verts,faces,'snow')
+    solid(verts,faces,'ice')
+    for j in range(1,6):
+        v=d*(j/6-.5)
+        for i in range(steps):
+            pipe(pt(pi*i/steps,v,.064),pt(pi*(i+1)/steps,v,.064),.043,'steel',6)
+
     for sign in (-1,1):
         for j in range(12):
             v=rng.uniform(-d/2,d/2)
@@ -416,11 +465,11 @@ def window_unit(x, y, z, a, width=.85, height=.87):
     width *= .76
     height *= .81
     piece(.035,width+.16,height+.13,'oak')
-    piece(.079,width,height,'glass' if rng.random()<.33 else 'lamp')
-    for i in range(-1,2):
+    piece(.079,width,height,'glass' if rng.random()<.69 else 'lamp')
+    for i in ([0] if overview else range(-1,2)):
         box((x+.12*sin(a)+width*i*.25*cos(a),y-.12*cos(a)+width*i*.25*sin(a),z),(.036,.07,height),'iron',a)
 
-    for t in (-.16,.16):
+    for t in ([0] if overview else (-.16,.16)):
         piece(.118,width,.04,'iron',t*height)
     piece(.14,width+.23,.095,'ice',-height/2-.035)
 
@@ -438,7 +487,7 @@ def gable(x, w, d, z, rise, mat):
 
         slab(0,0,.03,(length,d+.55,.15),'iron')
         slab(0,0,.12,(length-.13,d+.44,.08),'steel')
-        rows = int(d/.16)
+        rows = int(d/(.41 if overview else .19))
 
         for i in range(rows):
             y = (d+.42)*(i/rows-.5)
@@ -446,26 +495,28 @@ def gable(x, w, d, z, rise, mat):
 
         # Windblown drifts thinning out along the seam and eaves.
         verts, polys = [], []
-        for i in range(57):
-            v = (d+.44)*(i/56-.5)
-            drift = (.97 if s<0 else .91)+.041*sin(3*v)+rng.uniform(-.026,.026)
+        rows = 13 if overview else 30
+        cols = 3 if overview else 6
+        for i in range(rows+1):
+            v = (d+.44)*(i/rows-.5)
+            drift = (.47 if s<0 else .26)+.125*sin(3*v)+.069*sin(v*13)
 
-            for j in range(11):
-                t = j/10
+            for j in range(cols+1):
+                t = j/cols
                 shift = length*(t*drift-.5)
-                depth = .168+.37*(sin(t*pi)**.27)+.055*sin(v*2.3)+rng.uniform(-.018,.018)
-                if i in (0,56):
+                depth = .155+.097*sin(t*pi)**.38+.013*sin(v*2.3)+.011*cos(v*13+t*7)
+                if i in (0,rows):
                     depth=.15
                 verts.append((x+s*(w/4+shift*cos(a)),v,z+rise/2-shift*sin(a)+depth))
                 if i*j:
-                    k = i*11+j
-                    face = (k-12,k-11,k,k-1)
+                    k = i*(cols+1)+j
+                    face = (k-cols-2,k-cols-1,k,k-1)
                     polys.append(face if s>0 else face[::-1])
 
         solid(verts,polys,'snow')
         for i in range(7):
             v=(i/6-.5)*d
-            cap(x+s*(w/2+.09),v,z+.087,.26,d*.124,.26,n=8)
+            cap(x+s*(w/2+.09),v,z+.087,.13,d*.085,.13,n=8)
 
         for i in range(5):
             y = (d+.45)*(i/4-.5)
@@ -475,15 +526,16 @@ def gable(x, w, d, z, rise, mat):
             y = rng.uniform(-d/2,d/2)
             pipe((x+s*(w/2+.14),y,z),(x+s*(w/2+.14),y,z-rng.uniform(.16,.51)),.051,'ice',5,.004)
 
-    pipe((x,-d/2-.22,z+rise+.21),(x,d/2+.22,z+rise+.21),.216,'snow',10)
+    pipe((x,-d/2-.22,z+rise+.21),(x,d/2+.22,z+rise+.21),.091,'ice',10)
 
 
 def wheel(x,y,z,r):
     def point(a, radius):
         return (x+radius*cos(a),y,z+radius*sin(a))
 
-    for a in angles(32):
-        pipe(point(a,r),point(a+tau/32,r),.068*r,'rust',6)
+    teeth = 12 if overview else 24
+    for a in angles(teeth):
+        pipe(point(a,r),point(a+tau/teeth,r),.068*r,'rust',6)
         box(point(a,r*1.06),(.14*r,.18*r,.132*r),'steel',0,-a)
 
     for a in angles(8):
@@ -594,7 +646,7 @@ def building(name, w, d, h, roof):
             for a in angles(12):
                 pipe(radial(a,.91,h+1.9),radial(a,.91,h+2.67),.073,'iron',6)
             drum(h+2.54,.16,1.11,'patina',n=12)
-            drum(h+2.69,.87,1.16,'snow',.16,n=12)
+            drum(h+2.69,.87,1.16,'steel',.16,n=12)
             frost_ring(0,0,h+2.73,1.063,9)
         else:
             arch(0,0,h,w/2+.16,roof,d+.43)
@@ -652,7 +704,8 @@ def tent():
             pipe((s*2.18,y,0),(s*2.03,y,.66),.074,'pine')
 
         box((0,s*2.19,1.28),(1.34,.09,1.84),'hemp')
-        box((0,s*2.24,1.18),(.82,.05,1.62),'fire')
+        box((0,s*2.24,1.18),(.82,.05,1.62),'glass')
+        box((0,s*2.275,1.18),(.19,.029,1.57),'lamp')
         box((0,s*2.29,1.18),(.07,.05,1.62),'oak')
         box((0,s*2.26,2.32),(1.66,.19,.15),'wood')
 
@@ -666,7 +719,7 @@ tent()
 
 def greenhouse():
     drum(-.2,.7,3.42,'iron')
-    drum(.47,1.05,3.17,'fire')
+    drum(.47,1.05,3.17,'glass')
     drum(1.39,.25,3.4,'steel')
     drum(1.61,.1,3.39,'snow')
 
@@ -680,16 +733,15 @@ def greenhouse():
         for a in angles(24):
             pipe(pt(i,a),pt(i+1,a),.066,'steel',6)
             b=a+tau/24
-            m='lamp' if rng.random()<.21 else 'ice' if i>=4 and rng.random()<.55 else 'glass'
+            m='lamp' if rng.random()<.075 else 'ice' if i>=4 and rng.random()<.28 else 'glass'
             solid([pt(i,a),pt(i,b),pt(i+1,b),pt(i+1,a)],[(0,1,2,3)],m)
 
     for a in angles(24):
         pipe(radial(a,3.2,.42),radial(a,3.2,1.61),.108,'iron')
 
     drum(4.34,.42,.76,'iron')
-    drum(4.75,.4,.94,'snow',.12)
-    drum(3.87,.48,1.96,'snow',1.23,n=24)
-    drum(4.31,.21,1.24,'snow',.72,n=24)
+    drum(4.75,.4,.94,'steel',.12)
+    ring(3.91,1.94,.069,'ice',n=24)
     frost_ring(0,0,3.96,1.92,13)
     box((0,-3.12,1.12),(1.56,1.24,2.3),'wood')
     window_unit(0,-3.76,1.18,0,.84,1.54)
@@ -789,15 +841,15 @@ def water():
         for a in angles(24):
             box(radial(a,1.76,z+.06),(.066,.064,.064),'rim',a)
 
-    drum(7.39,.79,1.98,'snow',.22)
+    drum(7.39,.79,1.98,'steel',.22)
     stack(0,0,8,1.07,.16)
     for s in (-1,1):
         pipe((s*.32,-1.98,0),(s*.32,-1.98,7.5),.05,'steel')
     for i in range(23):
         pipe((-.32,-1.98,i*.33),(.32,-1.98,i*.33),.035,'steel')
 
-    drum(7.48,.91,2.04,'snow',.19,n=24)
-    ring(7.46,1.84,.176,'snow')
+    drum(7.91,.35,.89,'ice',.19,n=24)
+    ring(7.46,1.84,.071,'ice')
     frost_ring(0,0,7.48,1.87)
     frost_ring(0,0,4.47,2.32)
     banks(1.36,1.27)
@@ -908,48 +960,37 @@ crane()
 props()
 
 
-def winter_tree(name, height, floors, radius):
-    # Split tiers into drooping, irregular whorls with snow on the top planes.
-    drum(-.44,height+.44,.185,'oak',.034,n=7)
-    for i in range(17):
-        a = i*2.4
-        z = .7+i*height*.05
-        length = (1-i*.028)*rng.uniform(.74,1.42)
-        tip = radial(a,length,z+length*.25)
-        elbow = radial(a,length*.67,z-.11)
-        pipe((0,0,z),elbow,.065,'wood',5,.042)
-        pipe(elbow,tip,.042,'wood',5,.009)
-        pipe(elbow,radial(a+.32,length*.9,z+.35),.034,'oak',5,.008)
-        if i%3!=0:
-            pipe((0,0,z+.052),radial(a,length*.67,z-.074),.044,'ice',4,.023)
+def dead_tree(name,height,lean,limbs):
+    # Successive forks taper towards broken twigs. A few upward faces retain rime.
+    nodes=[Vector((0,0,-.39))]
+    for i in range(1,9):
+        t=i/8
+        q=Vector((lean*t+rng.uniform(-.13,.13),rng.uniform(-.16,.16),height*t))
+        pipe(nodes[-1],q,.188-.017*i,'oak',7,.172-.017*i)
+        nodes.append(q)
 
-    for i in range(floors):
-        t = i/floors
-        z = height*(1-(1-t)*(.83 if name=='Spruce' else .59))
-        width = radius*(1-t*.73)*rng.uniform(.86,1.06)
-        sides = 16 if i<floors-2 else 12
-        offset = rng.random()*tau
-        lower, upper = [], []
-        top = min(height+.27,z+height*(.29 if name=='Spruce' else .25))
-        for j,a in enumerate(angles(sides)):
-            reach = width*rng.uniform(.83,1.14)*(.78 if j%2 else 1)
-            tip = z+(.062 if j%2 else -.071)+rng.uniform(-.15,.14)
-            lower.append(radial(a+offset,reach,tip))
-            upper.append(radial(a+offset,reach*rng.uniform(.82,.98),tip+.16+.19*rng.random()))
+    def branch(base,angle,length,width,level):
+        u=Vector((cos(angle),sin(angle),rng.uniform(.18,.93)))
+        tip=base+length*u
+        pipe(base,tip,width,'wood' if level else 'oak',5,width*.53)
+        if level==2:
+            pipe(base+Vector((0,0,width)),tip+Vector((0,0,width*.56)),width*.26,'ice',4,.012)
+        if level>0:
+            for side in (-1,1):
+                branch(tip,angle+side*rng.uniform(.28,1.17),length*rng.uniform(.44,.76),width*.55,level-1)
 
-        for j in range(sides):
-            k=(j+1)%sides
-            solid([lower[j],lower[k],upper[k],upper[j],(0,0,z+.05)],
-                  [(0,1,2,3),(0,4,1)],'needles' if j%3 else 'spruce')
-            solid([upper[j],upper[k],(.04,0,top)],[(0,1,2)],
-                  'snow' if rng.random()<.79 else 'ice')
+    for i in range(limbs):
+        k=2+i%6
+        branch(nodes[k],i*2.4,rng.uniform(.55,1.18)*(1.23-.062*k),.084-.004*k,2 if i%4 else 1)
 
+    for i in range(5):
+        pipe(nodes[0].lerp(nodes[1],.78),radial(i*tau/5,.55,.015),.082,'oak',5,.023)
     finish(name)
 
 
-winter_tree('Spruce',6.6,8,1.54)
-winter_tree('Pine',7.5,5,1.86)
-winter_tree('Snag',4.8,0,0)
+dead_tree('Deadwood',5.64,.69,10)
+dead_tree('Windthrow',3.18,2.68,7)
+dead_tree('Snag',4.45,-.51,5)
 
 
 def walker():
@@ -1067,6 +1108,9 @@ if bpy.app.background:
             if area.type == 'VIEW_3D':
                 area.spaces.active.shading.light = 'STUDIO'
 
-    bpy.ops.wm.save_as_mainfile(filepath=str(root/'blender'/'NorthReach.blend'), compress=True)
-    bpy.ops.export_scene.gltf(filepath=str(root/'public'/'district.glb'), use_active_scene=True,
+    if not overview:
+        bpy.ops.wm.save_as_mainfile(filepath=str(root/'blender'/'NorthReach.blend'), compress=True)
+
+    output = 'overview.glb' if overview else 'district.glb'
+    bpy.ops.export_scene.gltf(filepath=str(root/'public'/output), use_active_scene=True,
                               export_format='GLB', export_yup=True)

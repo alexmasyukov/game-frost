@@ -54,23 +54,19 @@ export function fieldHeight(x,z) {
 
 // A broken tree line keeps the snowfields open along the main paths.
 export function forest(library) {
-  const trees={Spruce:[],Pine:[],Snag:[]}
+  const trees={Deadwood:[],Windthrow:[],Snag:[]}
   const patch=new T.Group()
   const transform=new T.Object3D()
 
-  for(let i=-33;i<=33;i++) {
-    for(let j=-33;j<=33;j++) {
-      const x=(i+random()*.84)*2.58, z=(j+random()*.84)*2.58
-      const r=Math.hypot(x,z)
-      if(r<34.5||r>85) continue
-      const grove=noise(x*.059+4,z*.059+2)
-      const density=clamp((grove-.38)*2.26)*T.MathUtils.smoothstep(r,30,37)
-      if(random()>density||Math.abs(x)<4.2) continue
-
-      const type=random()<.12?'Snag':random()<.67?'Spruce':'Pine'
-      const scale=.54+random()*.62
-      transform.position.set(x,fieldHeight(x,z)-.12,z)
-      transform.rotation.set(random()*.13-.065,random()*Math.PI*2,random()*.11-.055)
+  for(const [bearing,count] of [[-1.62,8],[-2.34,4],[2.13,7],[1.38,4],[.49,5],[-.67,3]]) {
+    for(let j=0;j<count;j++) {
+      const a=bearing+(j/count-.5)*.43+random()*.033
+      const r=34.4+random()*3.72
+      const x=Math.sin(a)*r,z=Math.cos(a)*r
+      const type=random()<.35?'Snag':random()<.66?'Deadwood':'Windthrow'
+      const scale=.52+random()*.44
+      transform.position.set(x,fieldHeight(x,z)-.05,z)
+      transform.rotation.set(random()*.18-.09,random()*Math.PI*2,random()*.24-.12)
       transform.scale.set(scale,scale*(.85+random()*.32),scale)
       transform.updateMatrix()
       trees[type].push(transform.matrix.clone())
@@ -87,6 +83,60 @@ export function forest(library) {
   }
 
   return patch
+}
+
+// A single fractured escarpment. Shared ring profiles keep the shelves connected.
+export function basin() {
+  const geo=new T.BufferGeometry()
+  const positions=[],colors=[],indices=[]
+  const n=354
+  const tint=new T.Color()
+  const dark=new T.Color(0x152738),blue=new T.Color(0x6d94af),ice=new T.Color(0xa6c2d0)
+  const shelves=[
+    [-4,-5],[-2,-.1],[0,.045],[1.9,.16],[2.35,.28],
+    [2.12,.34],[3.6,.36],[4.4,.52],[4.17,.71],[5.24,.77],
+    [4.3,.92],[5.4,1],[7.8,1.02],[11,1.01],[15,1],[19,.96]
+  ]
+
+  for(let i=0;i<n;i++) {
+    const a=i/n*Math.PI*2
+    const x=Math.sin(a),z=Math.cos(a)
+    const channel=noise(7*x+5,7*z)
+    const fluting=noise(34*x,34*z)
+    const toe=38.7+2.3*Math.cos(5*a)+3*channel+1.35*fluting
+    const h=14+8*noise(3*x,3*z)+4*channel+3*fluting
+    const fracture=(fluting-.53)*3
+    const lean=(channel-.5)*.11
+
+    for(let j=0;j<shelves.length;j++) {
+      const [offset,t]=shelves[j]
+      const angle=a+lean*Math.max(0,t)+.008*(random()-.5)
+      const r=toe+offset+fracture+random()*1.17
+      const plateau=T.MathUtils.smoothstep(j,11,15)
+      const y=mix((t<0?t:h*t)+random()*(j<3?1.6:1.82),18,plateau)
+      positions.push(r*Math.sin(angle),y,r*Math.cos(angle))
+      const striation=.32*channel+.29*random()+.42*fluting
+      tint.copy(dark).lerp(blue,striation)
+      const edge=j===6||j===9||j===2
+      if(j>=11||edge) tint.lerp(ice,(j>=11?.69:.27)+random()*.2)
+      tint.multiplyScalar((.47+.96*(x*.5+.5))*(.49+.61*fluting))
+      tint.lerp(ice,plateau)
+      colors.push(tint.r,tint.g,tint.b)
+      if(j===0)continue
+      const k=i*shelves.length+j,l=((i+1)%n)*shelves.length+j
+      indices.push(k-1,k,l-1,l-1,k,l)
+    }
+  }
+
+  geo.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  const mat=new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.76,emissive:0x0a1724,side:T.DoubleSide})
+  const wall=new T.Mesh(geo,mat)
+  wall.name='Ice wall'
+  wall.receiveShadow=true
+  return wall
 }
 
 // Match the packed snow to the radial boiler mains and tram tracks.
@@ -120,8 +170,8 @@ function fieldCoordinate(v) {
 }
 
 export function ground(isMap, footprints) {
-  const size=isMap?130:120
-  const steps=isMap?126:360
+  const size=isMap?112:102
+  const steps=isMap?66:158
   const geo=new T.PlaneGeometry(size,size,steps,steps).rotateX(-Math.PI/2)
   const pos=geo.attributes.position
   const colors=[]
@@ -135,14 +185,18 @@ export function ground(isMap, footprints) {
     const n=noise(x*.69,z*.69)
     const dirt=noise(x*2.31,z*2.31)
     const path=isMap?0:clamp((1.24-road(x,z,r)+n*.54-.27)*1.65)*(1-T.MathUtils.smoothstep(r,27,31))
-    const packed=-.048+(n-.45)*.22+(dirt-.53)*.095
+    const packed=-.048+(n-.45)*.14+(dirt-.53)*.061
     const drifts=isMap?0:.17*(1-path)*noise(x*.37,z*.37)-path*.057
-    const y=mix(packed+drifts,field>0?elevation(x,z):0,field)
+    const snowline=isMap?0:T.MathUtils.smoothstep(r,46,56)
+    const y=mix(mix(packed+drifts,field>0?elevation(x,z):0,field),18.2,snowline)
     let shade=(.64+n*.14+random()*.04)*(1-path*(.4+dirt*.42))
 
     if(!isMap) {
       shade*=.47+.53*clamp((r-3+n*3)/9)
-      shade=mix(shade,.69+.07*noise(x*.077,z*.077),field)
+      shade=mix(shade,.68+.14*noise(x*.19,z*.19),field)
+      // Occlusion from the western rim and an opening in the east.
+      shade*=.24+.81*T.MathUtils.smoothstep(x-z*.28+noise(x*.1,z*.1)*8,-24,28)
+      shade=mix(shade*(1-.61*T.MathUtils.smoothstep(r,34,43)),.66,snowline)
     }
 
     for(const [px,pz,radius] of footprints) {
@@ -151,7 +205,7 @@ export function ground(isMap, footprints) {
     }
 
     pos.setXYZ(i,x,y,z)
-    color.setRGB(.68,.81,.92).multiplyScalar(shade)
+    color.setRGB(.53,.72,.85).multiplyScalar(shade)
     colors.push(color.r,color.g,color.b)
   }
 
@@ -162,7 +216,7 @@ export function ground(isMap, footprints) {
     const normals=geo.attributes.normal
     for(let i=0;i<pos.count;i++) {
       const field=T.MathUtils.smoothstep(Math.hypot(pos.getX(i),pos.getZ(i)),27,33)
-      const slope=normals.getX(i)*.74+normals.getZ(i)*.67
+      const slope=-normals.getX(i)*.74+normals.getZ(i)*.67
       const shade=field*T.MathUtils.clamp(slope*1.56+.085,-.26,.66)
       colors[3*i]*=1-shade
       colors[3*i+1]*=1-shade*.83
@@ -201,7 +255,7 @@ export function prepareModels(gltf) {
       const {position,normal}=mesh.geometry.attributes
       const {color,metalness,name}=mesh.material
       const offset=positions.length/3
-      const intensity=({fire:2.32,heat:1.67,lamp:1.26})[name] || 0
+      const intensity=({fire:1.13,heat:2.57,lamp:.68})[name] || 0
       for(let i=0;i<position.count;i++){
         positions.push(position.getX(i),position.getY(i),position.getZ(i))
         normals.push(normal.getX(i),normal.getY(i),normal.getZ(i))

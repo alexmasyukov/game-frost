@@ -1,6 +1,6 @@
 import { patrol, rig } from './walkers.js'
 import * as T from 'three'
-import { random, texture, ground, forest } from './landscape.js'
+import { random, texture, ground, forest, basin } from './landscape.js'
 
 export const catalogue = {
   Furnace:['Теплоцентр','Три яруса котлов питают паром кольцевую сеть поселения.',3.9],
@@ -15,9 +15,9 @@ export const catalogue = {
   Freight:['Припасы','Ящики на стальных уголках и бочки в железных обручах.',1.74],
   Lamp:['Газовый фонарь','Два рожка освещают дорогу вдоль паровой магистрали.',.63],
   Heater:['Обогреватель','Промежуточный узел отопления с ручным вентилем подачи пара.',1.09],
-  Spruce:['Ель','Снег лежит на густых нижних лапах, укрывая ствол от ветра.',1.65],
-  Pine:['Сосна','Над сугробами поднимается высокая крона с открытым стволом.',1.95],
-  Snag:['Сухостой','Обломанные ветви едва выступают из снега на краю леса.',1.43],
+  Deadwood:['Сухое дерево','От кроны на краю впадины остались только обледеневшие ветви.',2.1],
+  Windthrow:['Бурелом','Порывы ветра пригнули мёртвый ствол к земле.',2.3],
+  Snag:['Сухостой','Уцелевшие сучья покрыты инеем.',1.43],
   Walker:['Паровой ходок','Шесть опор поочерёдно несут котёл. Четыре гибких захвата подбирают грузы со снега.',3.38]
 }
 
@@ -35,13 +35,13 @@ export function district(library,isMap,portrait) {
 
   function lamp(position,size,strength) {
     const sprite=new T.Sprite(new T.SpriteMaterial({
-      map:glow,color:0xff8424,opacity:strength,transparent:true,depthWrite:false,
+      map:glow,color:0xff5423,opacity:strength,transparent:true,depthWrite:false,
       blending:T.AdditiveBlending,fog:false
     }))
     sprite.scale.setScalar(size)
     sprite.position.copy(position)
     group.add(sprite)
-    lightSources.push([sprite,strength])
+    lightSources.push([sprite,strength*(size>5?.65:.32)])
   }
 
   function add(key,x,z,yaw=0,scale=1) {
@@ -61,14 +61,15 @@ export function district(library,isMap,portrait) {
     }
 
     if(key==='Furnace') {
-      emit(0,12.85,0,3.65,9)
+      emit(0,12.85,0,4.12,12)
       emit(1.66,10.87,0,1,3)
+      emit(-1.66,10.87,0,1,3)
       for(let j=0;j<8;j++){
         const a=j*tau/8
         lamp(point(model,2*Math.sin(a),6,2*Math.cos(a)),6,.42)
         lamp(point(model,3*Math.sin(a),1.42,3*Math.cos(a)),5,.62)
       }
-      lamp(point(model,0,13,0),4,.65)
+      lamp(point(model,0,13,0),7,1.56)
     } else if(key==='Lamp') {
       for(const s of [-1,1])lamp(point(model,s*.77,3.6,0),3.86,.83)
       lamp(point(model,0,.13,0),4,.33)
@@ -143,7 +144,7 @@ export function district(library,isMap,portrait) {
     }
 
     for(let i=0;i<5;i++) add('Walker',0,0)
-    group.add(forest(library))
+    group.add(forest(library),basin())
     infrastructure(group)
     const cable=new T.BufferGeometry().setFromPoints(wires)
     group.add(new T.LineSegments(cable,new T.LineBasicMaterial({color:0x201e20})))
@@ -165,10 +166,10 @@ export function district(library,isMap,portrait) {
   if(!isMap){
     for(let j=0;j<46;j++){
       const mist=new T.Sprite(new T.SpriteMaterial({
-        map:smog,color:0xd2e5f7,transparent:true,depthWrite:false,opacity:.14
+        map:smog,color:0xb6dcf5,transparent:true,depthWrite:false,opacity:.19
       }))
-      mist.position.copy(polar(17+random()*14,j*2.4,random()*4))
-      mist.scale.set(9+random()*15,2.2+random()*3,1)
+      mist.position.copy(polar(16+random()*22,j*2.4,random()*8))
+      mist.scale.set(14+random()*18,3.4+random()*5,1)
       haze.push([mist,mist.position.x])
       group.add(mist)
     }
@@ -178,7 +179,7 @@ export function district(library,isMap,portrait) {
     for(let j=0;j<count;j++) {
       const puff=new T.Sprite(new T.SpriteMaterial({
         map:smog,transparent:true,depthWrite:false,rotation:random()*tau,
-        color:width>1.25?0x30343a:0xc7d4d9
+        color:width>1.25?0x445868:0xc7d4d9
       }))
       group.add(puff)
       steam.push([puff,origin,width,drift,(j+random())/count,random()-.5])
